@@ -18,6 +18,7 @@ add_library(APBUMod SHARED
     src/mods/camera_mod.cpp
     src/mods/telemetry_mod.cpp
     src/mods/rescue_mod.cpp
+    src/mods/economy_mod.cpp
     src/mods/input_manager.cpp
 
     # Unified DX12 + ImGui overlay system

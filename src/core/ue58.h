@@ -42,6 +42,8 @@ constexpr uintptr_t OFF_PRIMITIVE_OWNER_NO_SEE_BYTE = 0x029C;
 constexpr uint8_t   MASK_OWNER_NO_SEE               = 0x10;
 constexpr uint8_t   MASK_ONLY_OWNER_SEE             = 0x20;
 
+constexpr uintptr_t OFF_ACTOR_ROLE                  = 0x0168; // ENetRole LocalRole (3 = ROLE_Authority)
+constexpr uint8_t   ROLE_AUTHORITY                  = 3;
 constexpr uintptr_t OFF_ACTOR_ROOTCOMPONENT         = 0x01B8;
 constexpr uintptr_t OFF_SCENE_REL_LOCATION          = 0x0148;
 constexpr uintptr_t OFF_TJCREW_BLOST                = 0x0C58; // bool
@@ -56,6 +58,7 @@ constexpr uintptr_t OFF_TJPLANE_THREAT_KIND = 0x0350; // uint8
 constexpr uintptr_t OFF_TJPLANE_THREAT_POS  = 0x0358; // FVector (24 bytes)
 constexpr uintptr_t OFF_TJGS_BSTAGING       = 0x0304; // bool
 constexpr uintptr_t OFF_TJGS_PHASE          = 0x0311; // uint8
+constexpr uintptr_t OFF_TJGS_MONEY          = 0x0318; // int32 (Cash on hand, Host-authoritative)
 constexpr uintptr_t OFF_TJGS_ACTIVE         = 0x0358; // FTJContract (72 bytes)
 constexpr uintptr_t OFF_TJGS_PLANE          = 0x0400; // ATJPlane*
 

@@ -9,6 +9,7 @@ namespace mods {
 struct InputCallbacks {
     std::function<void(const char* source)> OnCameraCycle;
     std::function<void(const char* source)> OnRescueToggle;
+    std::function<void(const char* source)> OnAddCash;
 };
 
 class InputManager {
@@ -37,6 +38,7 @@ private:
     FnXInputGetState m_XInputGetState = nullptr;
     bool             m_PrevCamBtn    = false;
     bool             m_PrevRescueBtn = false;
+    bool             m_PrevCashBtn   = false;
 };
 
 } // namespace mods

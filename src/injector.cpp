@@ -241,8 +241,9 @@ void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float 
     SolidBrush bgBrush(bg);
     Pen        fgPen(fg, 2.0f * S);
 
-    // Horizontal bar (outline only, inactive)
+    // Horizontal bar: LEFT outline (inactive), RIGHT solid fg (active -> F8 Cash)
     g.DrawRectangle(&fgPen, cx - armLen, cy - halfT, armLen * 2.0f, armThick);
+    g.FillRectangle(&fgBrush, cx + halfT, cy - halfT, armLen - halfT, armThick);
 
     // Vertical bar (filled solid fg -> UP & DOWN active)
     g.FillRectangle(&fgBrush, cx - halfT, cy - armLen, armThick, armLen * 2.0f);
@@ -254,19 +255,27 @@ void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float 
 
     // UP arrow (inverted bg on fg)
     PointF upTri[3] = {
-        { cx,             cy - armLen + 7.0f * S },
-        { cx - 6.0f * S,  cy - armLen + 16.0f * S },
-        { cx + 6.0f * S,  cy - armLen + 16.0f * S }
+        { cx,             cy - armLen + 6.0f * S },
+        { cx - 5.5f * S,  cy - armLen + 14.5f * S },
+        { cx + 5.5f * S,  cy - armLen + 14.5f * S }
     };
     g.FillPolygon(&bgBrush, upTri, 3);
 
     // DOWN arrow (inverted bg on fg)
     PointF dnTri[3] = {
-        { cx,             cy + armLen - 7.0f * S },
-        { cx - 6.0f * S,  cy + armLen - 16.0f * S },
-        { cx + 6.0f * S,  cy + armLen - 16.0f * S }
+        { cx,             cy + armLen - 6.0f * S },
+        { cx - 5.5f * S,  cy + armLen - 14.5f * S },
+        { cx + 5.5f * S,  cy + armLen - 14.5f * S }
     };
     g.FillPolygon(&bgBrush, dnTri, 3);
+
+    // RIGHT arrow (inverted bg on fg)
+    PointF rtTri[3] = {
+        { cx + armLen - 6.0f * S,  cy },
+        { cx + armLen - 14.5f * S, cy - 5.5f * S },
+        { cx + armLen - 14.5f * S, cy + 5.5f * S }
+    };
+    g.FillPolygon(&bgBrush, rtTri, 3);
 }
 
 float GetWindowDpiScale(HWND hwnd) {
@@ -426,34 +435,35 @@ void PaintGui(HWND hwnd) {
         g.DrawLine(&linePen, pad, divY, pad + cw, divY);
 
         // 3. Keybind Text (Left) + Gamepad D-Pad Diagram (Right)
-        const float dpadCx = pad + cw - 48.0f * S;
-        const float dpadCy = divY + 54.0f * S;
+        const float dpadCx = pad + cw - 46.0f * S;
+        const float dpadCy = divY + 78.0f * S;
         DrawFlatDpad(g, dpadCx, dpadCy, 32.0f * S, 19.0f * S, S, colFg, colBg);
 
-        RectF capRect(dpadCx - 48.0f * S, dpadCy + 38.0f * S, 96.0f * S, 20.0f * S);
+        RectF capRect(dpadCx - 46.0f * S, dpadCy + 38.0f * S, 92.0f * S, 20.0f * S);
         g.DrawString(zh ? L"手柄十字键" : L"D-Pad", -1, &fBody, capRect, &sfCenter, &fgBrush);
-
-        // Connector lines from left text block to D-Pad UP & DOWN on the right
-        const float lineStartX = dpadCx - 56.0f * S;
-        g.DrawLine(&linePen, lineStartX, divY + 30.0f * S, dpadCx - 11.0f * S, dpadCy - 22.0f * S);
-        g.DrawLine(&linePen, lineStartX, divY + 84.0f * S, dpadCx - 11.0f * S, dpadCy + 22.0f * S);
 
         // Row 1: Keyboard F1 / D-Pad Up
         g.DrawString(zh ? L"键盘 F1  /  十字键 ↑" : L"Key F1  /  D-Pad ↑",
-                     -1, &fHeading, PointF(pad, divY + 14.0f * S), &fgBrush);
+                     -1, &fHeading, PointF(pad, divY + 12.0f * S), &fgBrush);
         g.DrawString(zh ? L"循环切换第一 / 第三人称视角" : L"Cycle 1st / 3rd Person Camera",
-                     -1, &fBody, PointF(pad, divY + 35.0f * S), &fgBrush);
+                     -1, &fBody, PointF(pad, divY + 32.0f * S), &fgBrush);
 
         // Row 2: Keyboard F6 / D-Pad Down
         g.DrawString(zh ? L"键盘 F6  /  十字键 ↓" : L"Key F6  /  D-Pad ↓",
-                     -1, &fHeading, PointF(pad, divY + 68.0f * S), &fgBrush);
+                     -1, &fHeading, PointF(pad, divY + 62.0f * S), &fgBrush);
         g.DrawString(zh ? L"开关自动救援（若掉出舱外，会被自动拉回）" : L"Toggle Auto-Rescue (Saves Falls)",
-                     -1, &fBody, PointF(pad, divY + 89.0f * S), &fgBrush);
+                     -1, &fBody, PointF(pad, divY + 82.0f * S), &fgBrush);
+
+        // Row 3: Keyboard F8 / D-Pad Right
+        g.DrawString(zh ? L"键盘 F8  /  十字键 →" : L"Key F8  /  D-Pad →",
+                     -1, &fHeading, PointF(pad, divY + 112.0f * S), &fgBrush);
+        g.DrawString(zh ? L"手头现金 +1000（仅单人 / 房主可用）" : L"Add $1000 Cash (Solo / Host Only)",
+                     -1, &fBody, PointF(pad, divY + 132.0f * S), &fgBrush);
 
         // Full-width single-line cooldown note at bottom
         g.DrawString(zh ? L"由于游戏机制限制，单次拉回后有30s冷却时间，过后自动救援可继续生效"
                         : L"Game enforces a 30s cooldown per rescue before auto-rescue triggers again.",
-                     -1, &fNote, PointF(pad, divY + 122.0f * S), &fgBrush);
+                     -1, &fNote, PointF(pad, divY + 164.0f * S), &fgBrush);
     }
 
     BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
@@ -623,7 +633,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
 
     const float initScale = GetWindowDpiScale(nullptr);
     const int kWinW = static_cast<int>(436.0f * initScale + 0.5f);
-    const int kWinH = static_cast<int>(254.0f * initScale + 0.5f);
+    const int kWinH = static_cast<int>(298.0f * initScale + 0.5f);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT wr{ 0, 0, kWinW, kWinH };
     AdjustWindowRect(&wr, style, FALSE);

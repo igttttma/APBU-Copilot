@@ -2,6 +2,7 @@
 #include "core/log.h"
 #include "core/ue58.h"
 #include "mods/camera_mod.h"
+#include "mods/economy_mod.h"
 #include "mods/input_manager.h"
 #include "mods/rescue_mod.h"
 #include "mods/telemetry_mod.h"
@@ -40,6 +41,7 @@ void __fastcall Hook_UpdateViewTarget(ue58::UObject* pcm, void* outVT, float del
                      (mods::TelemetryMod::Get().GetCachedGameState() != nullptr);
         if (inGameplay) {
             mods::RescueMod::Get().Tick(pcm, target);
+            mods::EconomyMod::Get().Tick();
         }
         mods::CameraMod::Get().PostUpdate(pcm, deltaTime);
     }
@@ -107,6 +109,7 @@ DWORD WINAPI ModThread(LPVOID) {
     mods::InputCallbacks inputCb{};
     inputCb.OnCameraCycle  = [](const char* src) { mods::CameraMod::Get().CycleMode(src); };
     inputCb.OnRescueToggle = [](const char* src) { mods::RescueMod::Get().Toggle(src); };
+    inputCb.OnAddCash      = [](const char* src) { mods::EconomyMod::Get().RequestAddCash(1000, src); };
 
     HANDLE hUnloadEvent = CreateEventW(nullptr, TRUE, FALSE, kUnloadEventName);
     if (hUnloadEvent) ResetEvent(hUnloadEvent);

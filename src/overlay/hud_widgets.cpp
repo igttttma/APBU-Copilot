@@ -458,9 +458,39 @@ void RenderModStatusBarsWidget(const RenderContext& ctx, const core::FrameSnapsh
     const float padX          = 10.0f * S;
     char buf[48];
 
-    // [F6] AUTO RESCUE status & 29s cooldown bar
+    // [F8] Add +1000 Cash bar (Host/Solo only; sits below F1 & F6 bars)
     {
-        ImVec2 rMin(sysX, sysY - 34.0f * S);
+        ImVec2 mMin(sysX, sysY - 34.0f * S);
+        ImVec2 mMax(sysX + rightClusterW, mMin.y + barH);
+
+        const bool host = r.IsHost;
+        ImU32 bgCol     = host ? Col(12, 26, 18, 190) : Col(18, 20, 26, 165);
+        ImU32 borderCol = host ? Col(74, 222, 128, 195) : Col(110, 120, 135, 95);
+        dl->AddRectFilled(mMin, mMax, bgCol, 5.0f * S);
+        dl->AddRect(mMin, mMax, borderCol, 5.0f * S, 0, 1.1f * S);
+
+        const float midY = mMin.y + barH * 0.5f;
+        const char* keyTxt = zh ? "[F8] 现金 +1000" : "[F8] CASH +1000";
+        ImVec2 keySz = ImGui::CalcTextSize(keyTxt);
+        DrawShadowText(dl, ImVec2(mMin.x + padX, midY - keySz.y * 0.5f),
+                       host ? Col(205, 225, 245, 245) : Col(135, 145, 160, 175), keyTxt, S);
+
+        if (host) {
+            snprintf(buf, sizeof(buf), "$%d", r.Money);
+            ImVec2 valSz = ImGui::CalcTextSize(buf);
+            DrawShadowText(dl, ImVec2(mMax.x - padX - valSz.x, midY - valSz.y * 0.5f),
+                           Col(74, 222, 128, 255), buf, S);
+        } else {
+            const char* disTxt = zh ? "非房主不可用" : "HOST ONLY";
+            ImVec2 disSz = ImGui::CalcTextSize(disTxt);
+            DrawShadowText(dl, ImVec2(mMax.x - padX - disSz.x, midY - disSz.y * 0.5f),
+                           Col(140, 150, 165, 190), disTxt, S);
+        }
+    }
+
+    // [F6] AUTO RESCUE status & 29s cooldown bar (middle)
+    {
+        ImVec2 rMin(sysX, sysY - 68.0f * S);
         ImVec2 rMax(sysX + rightClusterW, rMin.y + barH);
 
         const bool on      = r.AutoRescueOn;
@@ -503,9 +533,9 @@ void RenderModStatusBarsWidget(const RenderContext& ctx, const core::FrameSnapsh
         }
     }
 
-    // [F1] Camera mode cycle bar
+    // [F1] Camera mode cycle bar (top)
     {
-        ImVec2 cMin(sysX, sysY - 68.0f * S);
+        ImVec2 cMin(sysX, sysY - 102.0f * S);
         ImVec2 cMax(sysX + rightClusterW, cMin.y + barH);
 
         const bool is3rd = (r.CameraMode != core::CamMode::FirstPerson);
@@ -531,7 +561,7 @@ void RenderModStatusBarsWidget(const RenderContext& ctx, const core::FrameSnapsh
     if (t.bStall || t.bGpws) {
         const char* wTxt = (t.bStall && t.bGpws) ? (zh ? "失速 / 拉起" : "STALL / PULL UP")
                          : (t.bStall ? (zh ? "失速" : "STALL") : (zh ? "拉起" : "PULL UP"));
-        DrawStatusTag(dl, ImVec2(sysX, sysY - 102.0f * S), ImVec2(rightClusterW, barH),
+        DrawStatusTag(dl, ImVec2(sysX, sysY - 136.0f * S), ImVec2(rightClusterW, barH),
                       wTxt, true, Col(185, 28, 28, 240), Col(252, 165, 165, 255), S);
     }
 }

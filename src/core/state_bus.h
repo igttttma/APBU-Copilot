@@ -85,6 +85,8 @@ struct FlightTelemetry {
 
 struct ModRuntimeState {
     bool    InGameplay        = false;
+    bool    IsHost            = false;
+    int32_t Money             = 0;
     CamMode CameraMode        = CamMode::FirstPerson;
     bool    IsPiloting        = false;
     bool    AutoRescueOn      = true;
@@ -132,6 +134,12 @@ public:
         std::lock_guard<std::mutex> lock(m_Mutex);
         m_Snapshot.Runtime.AutoRescueOn      = enabled;
         m_Snapshot.Runtime.RescueCooldownSec = cooldownSec;
+    }
+
+    void PublishEconomy(bool isHost, int32_t money) {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        m_Snapshot.Runtime.IsHost = isHost;
+        m_Snapshot.Runtime.Money  = money;
     }
 
     FrameSnapshot Snapshot() const {
