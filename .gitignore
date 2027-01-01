@@ -20,6 +20,9 @@ cmake-build-*/
 __pycache__/
 *.py[cod]
 
+# Local handoff / dev notes
+HANDOFF.md
+
 # IDE / Editor
 .vs/
 *.suo
