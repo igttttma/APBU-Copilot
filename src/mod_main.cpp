@@ -32,12 +32,18 @@ void __fastcall Hook_UpdateViewTarget(ue58::UObject* pcm, void* outVT, float del
 
     // Strictly GameThread: sample telemetry, evaluate auto-rescue, and apply camera offset
     mods::TelemetryMod::Get().Tick();
+    bool inGameplay = false;
     if (pcm) {
         auto* target = *reinterpret_cast<ue58::UObject**>(
             reinterpret_cast<uint8_t*>(pcm) + ue58::OFF_PCM_VIEWTARGET_TARGET);
-        mods::RescueMod::Get().Tick(pcm, target);
+        inGameplay = target && ue58::IsA(target, "TJCrew") &&
+                     (mods::TelemetryMod::Get().GetCachedGameState() != nullptr);
+        if (inGameplay) {
+            mods::RescueMod::Get().Tick(pcm, target);
+        }
         mods::CameraMod::Get().PostUpdate(pcm, deltaTime);
     }
+    core::ModStateBus::Get().PublishInGameplay(inGameplay);
 
     g_InFlightCalls.fetch_sub(1, std::memory_order_release);
 }

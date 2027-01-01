@@ -33,6 +33,7 @@ void OverlayManager::Shutdown() {
 
 void OverlayManager::RenderFrame() {
     const core::FrameSnapshot snap = core::ModStateBus::Get().Snapshot();
+    if (!snap.Runtime.InGameplay || !snap.Telemetry.Valid) return;
 
     ImGuiIO& io = ImGui::GetIO();
     const float screenW = io.DisplaySize.x;

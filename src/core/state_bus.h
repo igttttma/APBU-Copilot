@@ -84,6 +84,7 @@ struct FlightTelemetry {
 };
 
 struct ModRuntimeState {
+    bool    InGameplay        = false;
     CamMode CameraMode        = CamMode::FirstPerson;
     bool    IsPiloting        = false;
     bool    AutoRescueOn      = true;
@@ -109,6 +110,11 @@ public:
     void PublishTelemetry(const FlightTelemetry& telemetry) {
         std::lock_guard<std::mutex> lock(m_Mutex);
         m_Snapshot.Telemetry = telemetry;
+    }
+
+    void PublishInGameplay(bool inGameplay) {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        m_Snapshot.Runtime.InGameplay = inGameplay;
     }
 
     void PublishLanguage(bool isChinese) {

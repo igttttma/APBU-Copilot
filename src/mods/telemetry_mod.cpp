@@ -60,32 +60,28 @@ void TelemetryMod::PollLanguage() {
 void TelemetryMod::Tick() {
     PollLanguage();
 
-    if (!m_CachedGameState || !m_CachedPlane || (++m_ScanTick >= 60)) {
+    if (!m_CachedGameState || !m_CachedPlane || (++m_ScanTick >= 30)) {
         m_ScanTick = 0;
-        ue58::UObject* foundGs    = nullptr;
-        ue58::UObject* foundPlane = nullptr;
+        ue58::UObject* foundGs = nullptr;
         ue58::ForEachObject([&](ue58::UObject* obj) {
             if (!obj->ClassPrivate) return;
-            std::string cn = ue58::GetClassName(obj);
-            if (cn == "TJGameState") {
+            if (ue58::GetClassName(obj) == "TJGameState") {
                 std::string n = ue58::GetObjectName(obj);
                 if (n.rfind("Default__", 0) != 0) foundGs = obj;
-            } else if (cn == "TJPlane") {
-                std::string n = ue58::GetObjectName(obj);
-                if (n.rfind("Default__", 0) != 0) foundPlane = obj;
             }
         });
         m_CachedGameState = foundGs;
+        ue58::UObject* gsPlane = nullptr;
         if (foundGs) {
-            ue58::UObject* gsPlane = *reinterpret_cast<ue58::UObject**>(
+            gsPlane = *reinterpret_cast<ue58::UObject**>(
                 reinterpret_cast<uint8_t*>(foundGs) + ue58::OFF_TJGS_PLANE);
-            if (gsPlane) foundPlane = gsPlane;
         }
-        m_CachedPlane = foundPlane;
+        m_CachedPlane = gsPlane;
     }
 
     core::FlightTelemetry t{};
-    if (!m_CachedPlane) {
+    // Only valid when inside an actual gameplay session (TJGameState + its Plane exist; ignores Main Menu's MenuPlane)
+    if (!m_CachedGameState || !m_CachedPlane) {
         core::ModStateBus::Get().PublishTelemetry(t);
         return;
     }
