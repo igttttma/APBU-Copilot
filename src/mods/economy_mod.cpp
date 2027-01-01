@@ -33,9 +33,9 @@ void EconomyMod::Tick() {
 
     auto* gsBytes = reinterpret_cast<uint8_t*>(gs);
     // AActor::Role (ENetRole::ROLE_Authority == 3) is true only on Solo / ListenServer Host
-    const uint8_t role   = *(gsBytes + ue58::OFF_ACTOR_ROLE);
-    const bool    isHost = (role == ue58::ROLE_AUTHORITY);
-    auto*         moneyP = reinterpret_cast<int32_t*>(gsBytes + ue58::OFF_TJGS_MONEY);
+    const uint8_t role   = *(gsBytes + ue58::O().OffActorRole);
+    const bool    isHost = (role == ue58::O().RoleAuthority);
+    auto*         moneyP = reinterpret_cast<int32_t*>(gsBytes + ue58::O().OffTjGsMoney);
 
     int32_t delta = m_PendingDelta.exchange(0, std::memory_order_acq_rel);
     if (delta != 0 && isHost) {

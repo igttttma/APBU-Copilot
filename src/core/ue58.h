@@ -8,59 +8,74 @@
 
 namespace ue58 {
 
-// Verified RVAs for TrashJet-Win64-Shipping.exe (++UE5+Release-5.8-CL-58210709)
-constexpr uintptr_t RVA_GNAMES        = 0x09A491C0;
-constexpr uintptr_t RVA_GOBJECTS      = 0x09B171C0;
-constexpr uintptr_t RVA_GENGINE       = 0x09B9CB08;
-constexpr uintptr_t RVA_PCM_VTABLE        = 0x07FE3D68;
-constexpr uintptr_t RVA_HEAD_SHRINK_JZ    = 0x0491CC80; // 74 1F -> EB 1F skips HeadScale=0.001
-constexpr uintptr_t RVA_SEAT_YAW_CLAMP_HI = 0x049EDBEB; // 8 bytes: minsd xmm2, +125.0
-constexpr uintptr_t RVA_SEAT_YAW_CLAMP_LO = 0x049EDBFA; // 8 bytes: maxsd xmm2, -125.0
+// Runtime-resolved RVAs, VTables, and Property Offsets.
+// Initialized to verified defaults for ++UE5+Release-5.8-CL-58210709,
+// then dynamically updated at startup via AOB scanning + UE5 FProperty reflection.
+struct RuntimeOffsets {
+    // AOB-scanned RVAs
+    uintptr_t RvaGNames        = 0x09A491C0;
+    uintptr_t RvaGObjects      = 0x09B171C0;
+    uintptr_t RvaHeadShrinkJz  = 0x0491CC80; // 74 1F -> EB 1F
+    uintptr_t RvaSeatYawHi     = 0x049EDBEB; // minsd xmm2, +125.0 (8B)
+    uintptr_t RvaSeatYawLo     = 0x049EDBFA; // maxsd xmm2, -125.0 (8B)
 
-constexpr int VTABLE_IDX_PROCESSEVENT   = 0x4A; // 74
-constexpr int VTABLE_IDX_DOUPDATECAMERA = 270;  // 0x870 / 8
+    // Dynamically resolved from Default__PlayerCameraManager->VTable
+    void**    PcmVTable        = nullptr;
+    uintptr_t RvaPcmVTableFallback = 0x07FE3D68;
 
-// Verified property offsets
-constexpr uintptr_t OFF_PCM_PCOWNER                 = 0x02A8; // APlayerController*
-constexpr uintptr_t OFF_PCM_VIEWTARGET_TARGET       = 0x0340;
-constexpr uintptr_t OFF_PCM_VIEWTARGET_POV          = 0x0350;
-constexpr uintptr_t OFF_PCM_CAMCACHE_POV            = 0x15E0;
-constexpr uintptr_t OFF_PAWN_USE_CTRL_ROT_BYTE      = 0x02B0;
-constexpr uint8_t   MASK_USE_CTRL_ROT_YAW           = 0x02;
-constexpr uintptr_t OFF_PAWN_CONTROLLER             = 0x02D8; // AController*
-constexpr uintptr_t OFF_CHARACTER_MESH              = 0x0328;
-constexpr uintptr_t OFF_CHARACTER_MOVEMENT          = 0x0330;
-constexpr uintptr_t OFF_TJCHAR_PARTS                = 0x0798;
-constexpr uintptr_t OFF_MESH_OVERRIDE_MATERIALS     = 0x0578;
-constexpr uintptr_t OFF_MI_SCALAR_PARAMS            = 0x01F0;
-constexpr uintptr_t OFF_CMC_ORIENT_ROT_BYTE         = 0x02F8;
-constexpr uint8_t   MASK_ORIENT_ROT_TO_MOVEMENT     = 0x10;
-constexpr uintptr_t OFF_SKELMESH_ANIMINSTANCE       = 0x0998;
-constexpr uintptr_t OFF_ANIMINST_PROXY              = 0x0370;
-constexpr uintptr_t OFF_PROXY_HEAD_SCALE            = 0x5740;
-constexpr uintptr_t OFF_PRIMITIVE_OWNER_NO_SEE_BYTE = 0x029C;
-constexpr uint8_t   MASK_OWNER_NO_SEE               = 0x10;
-constexpr uint8_t   MASK_ONLY_OWNER_SEE             = 0x20;
+    int VtableIdxProcessEvent     = 0x4A; // 74
+    int VtableIdxUpdateViewTarget = 270;  // +0x870 / 8
 
-constexpr uintptr_t OFF_ACTOR_ROLE                  = 0x0168; // ENetRole LocalRole (3 = ROLE_Authority)
-constexpr uint8_t   ROLE_AUTHORITY                  = 3;
-constexpr uintptr_t OFF_ACTOR_ROOTCOMPONENT         = 0x01B8;
-constexpr uintptr_t OFF_SCENE_REL_LOCATION          = 0x0148;
-constexpr uintptr_t OFF_TJCREW_BLOST                = 0x0C58; // bool
-constexpr uintptr_t OFF_TJCREW_CLIMBLADDER          = 0x0C90; // AActor*
-constexpr uintptr_t OFF_TJCREW_SEAT                 = 0x0E18; // ATJStation*
-constexpr uintptr_t OFF_TJSTATION_KIND              = 0x0300; // uint8 (1=Pilot, 2=Co-Pilot)
+    // Dynamically resolved FProperty offsets (with verified UE 5.8 defaults)
+    uintptr_t OffPcmPCOwner             = 0x02A8;
+    uintptr_t OffPcmViewTargetTarget    = 0x0340;
+    uintptr_t OffPcmViewTargetPov       = 0x0350; // ViewTarget + 0x10
+    uintptr_t OffPcmCamCachePov         = 0x15E0; // CameraCachePrivate + 0x10
 
-// Verified MFD / Flight telemetry offsets (TJPlane & TJGameState)
-constexpr uintptr_t OFF_TJPLANE_FLIGHT      = 0x02CC; // FTJFlight (104 bytes)
-constexpr uintptr_t OFF_TJPLANE_FLAGS0      = 0x0330; // OFF_TJPLANE_FLIGHT + 0x64 (bit 0x01 = bAirborne)
-constexpr uintptr_t OFF_TJPLANE_THREAT_KIND = 0x0350; // uint8
-constexpr uintptr_t OFF_TJPLANE_THREAT_POS  = 0x0358; // FVector (24 bytes)
-constexpr uintptr_t OFF_TJGS_BSTAGING       = 0x0304; // bool
-constexpr uintptr_t OFF_TJGS_PHASE          = 0x0311; // uint8
-constexpr uintptr_t OFF_TJGS_MONEY          = 0x0318; // int32 (Cash on hand, Host-authoritative)
-constexpr uintptr_t OFF_TJGS_ACTIVE         = 0x0358; // FTJContract (72 bytes)
-constexpr uintptr_t OFF_TJGS_PLANE          = 0x0400; // ATJPlane*
+    uintptr_t OffActorRole              = 0x0168;
+    uint8_t   RoleAuthority             = 3;
+    uintptr_t OffActorRootComponent     = 0x01B8;
+    uintptr_t OffSceneRelLocation       = 0x0148;
+
+    uintptr_t OffPawnUseCtrlRotByte     = 0x02B0;
+    uint8_t   MaskUseCtrlRotYaw         = 0x02;
+    uintptr_t OffPawnController         = 0x02D8;
+
+    uintptr_t OffCharacterMesh          = 0x0328;
+    uintptr_t OffCharacterMovement      = 0x0330;
+    uintptr_t OffCmcOrientRotByte       = 0x02F8;
+    uint8_t   MaskOrientRotToMovement   = 0x10;
+
+    uintptr_t OffSkelMeshAnimInstance   = 0x0998;
+    uintptr_t OffAnimInstProxy          = 0x0370;
+    uintptr_t OffProxyHeadScale         = 0x5740;
+    uintptr_t OffMeshOverrideMaterials  = 0x0578;
+    uintptr_t OffMiScalarParams         = 0x01F0;
+    uintptr_t OffPrimitiveOwnerNoSee    = 0x029C;
+    uint8_t   MaskOwnerNoSee            = 0x10;
+
+    uintptr_t OffTjCharParts            = 0x0798;
+    uintptr_t OffTjCrewBLost            = 0x0C58;
+    uintptr_t OffTjCrewClimbLadder      = 0x0C90;
+    uintptr_t OffTjCrewSeat             = 0x0E18;
+    uintptr_t OffTjStationKind          = 0x0300;
+
+    uintptr_t OffTjPlaneFlight          = 0x02CC;
+    uintptr_t OffTjPlaneFlags0          = 0x0330; // OffTjPlaneFlight + 0x64
+    uintptr_t OffTjPlaneThreatKind      = 0x0350;
+    uintptr_t OffTjPlaneThreatPos       = 0x0358;
+
+    uintptr_t OffTjGsBStaging           = 0x0304;
+    uintptr_t OffTjGsPhase              = 0x0311;
+    uintptr_t OffTjGsMoney              = 0x0318;
+    uintptr_t OffTjGsActive             = 0x0358;
+    uintptr_t OffTjGsPlane              = 0x0400;
+};
+
+RuntimeOffsets& O();
+
+// Runs AOB scans (.text) + dynamic UClass/FProperty reflection at startup
+void ResolveAll();
 
 struct FName {
     int32_t ComparisonIndex;
@@ -125,7 +140,7 @@ inline uintptr_t GetImageBase() {
 
 inline std::string GetFNameString(const FName& name) {
     if (name.ComparisonIndex < 0) return "";
-    auto* pool = reinterpret_cast<FNamePool*>(GetImageBase() + RVA_GNAMES);
+    auto* pool = reinterpret_cast<FNamePool*>(GetImageBase() + O().RvaGNames);
     uint32_t blockIdx = static_cast<uint32_t>(name.ComparisonIndex) >> 16;
     uint32_t offset   = (static_cast<uint32_t>(name.ComparisonIndex) & 0xFFFF) * 2;
     if (blockIdx > pool->CurrentBlock) return "";
@@ -166,7 +181,6 @@ inline bool IsA(UObject* obj, const char* targetClassName) {
     UObject* cls = obj->ClassPrivate;
     for (int depth = 0; depth < 32 && cls; ++depth) {
         if (GetObjectName(cls) == targetClassName) return true;
-        // UStruct::SuperStruct is at +0x40 in UE 5.8
         cls = *reinterpret_cast<UObject**>(reinterpret_cast<uint8_t*>(cls) + 0x40);
     }
     return false;
@@ -175,16 +189,16 @@ inline bool IsA(UObject* obj, const char* targetClassName) {
 inline void ProcessEvent(UObject* obj, UObject* func, void* params) {
     if (!obj || !func || !obj->VTable) return;
     using FnProcessEvent = void(__fastcall*)(UObject*, UObject*, void*);
-    auto fn = reinterpret_cast<FnProcessEvent>(obj->VTable[VTABLE_IDX_PROCESSEVENT]);
+    auto fn = reinterpret_cast<FnProcessEvent>(obj->VTable[O().VtableIdxProcessEvent]);
     if (fn) {
         fn(obj, func, params);
     }
 }
 
 inline UObject* FindFunction(const char* ownerClassName, const char* funcName) {
-    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + RVA_GOBJECTS);
+    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + O().RvaGObjects);
     if (!arr || !arr->Objects) return nullptr;
-    int32_t total = arr->NumElements;
+    int32_t total  = arr->NumElements;
     int32_t chunks = arr->NumChunks;
     for (int32_t c = 0; c < chunks; ++c) {
         FUObjectItem* chunk = arr->Objects[c];
@@ -205,9 +219,9 @@ inline UObject* FindFunction(const char* ownerClassName, const char* funcName) {
 }
 
 inline UObject* FindObjectByName(const char* objName) {
-    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + RVA_GOBJECTS);
+    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + O().RvaGObjects);
     if (!arr || !arr->Objects) return nullptr;
-    int32_t total = arr->NumElements;
+    int32_t total  = arr->NumElements;
     int32_t chunks = arr->NumChunks;
     for (int32_t c = 0; c < chunks; ++c) {
         FUObjectItem* chunk = arr->Objects[c];
@@ -226,10 +240,9 @@ inline UObject* FindObjectByName(const char* objName) {
 }
 
 // Safely checks whether a cached UObject* is still present in GUObjectArray and not destroyed.
-// Never dereferences `target` until confirmed in GUObjectArray, preventing UAF crashes across ClientTravel/GC.
 inline bool IsObjectAlive(const UObject* target) {
     if (!target) return false;
-    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + RVA_GOBJECTS);
+    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + O().RvaGObjects);
     if (!arr || !arr->Objects) return false;
     int32_t total  = arr->NumElements;
     int32_t chunks = arr->NumChunks;
@@ -240,7 +253,6 @@ inline bool IsObjectAlive(const UObject* target) {
         if (count > 65536) count = 65536;
         for (int32_t i = 0; i < count; ++i) {
             if (chunk[i].Object == target) {
-                // RF_BeginDestroyed (0x00400000) | RF_FinishDestroyed (0x00800000)
                 return (target->ObjectFlags & 0x00C00000) == 0;
             }
         }
@@ -250,9 +262,9 @@ inline bool IsObjectAlive(const UObject* target) {
 
 template <typename Fn>
 inline void ForEachObject(Fn&& callback) {
-    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + RVA_GOBJECTS);
+    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + O().RvaGObjects);
     if (!arr || !arr->Objects) return;
-    int32_t total = arr->NumElements;
+    int32_t total  = arr->NumElements;
     int32_t chunks = arr->NumChunks;
     for (int32_t c = 0; c < chunks; ++c) {
         FUObjectItem* chunk = arr->Objects[c];

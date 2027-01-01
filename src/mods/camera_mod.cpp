@@ -45,8 +45,8 @@ static_assert(offsetof(LineTraceSingleParams, ReturnValue) == 0x0180, "ReturnVal
 bool IsOwnerNoSee(ue58::UObject* comp) {
     if (!comp) return false;
     uint8_t b = *reinterpret_cast<uint8_t*>(
-        reinterpret_cast<uint8_t*>(comp) + ue58::OFF_PRIMITIVE_OWNER_NO_SEE_BYTE);
-    return (b & ue58::MASK_OWNER_NO_SEE) != 0;
+        reinterpret_cast<uint8_t*>(comp) + ue58::O().OffPrimitiveOwnerNoSee);
+    return (b & ue58::O().MaskOwnerNoSee) != 0;
 }
 
 } // namespace
@@ -80,7 +80,7 @@ void CameraMod::SetMeshFPOn(ue58::UObject* mesh, float fpOnVal) {
     if ((mesh->ObjectFlags & 0x00C00000) != 0) return;
 
     auto* mats = reinterpret_cast<TArrayRaw*>(
-        reinterpret_cast<uint8_t*>(mesh) + ue58::OFF_MESH_OVERRIDE_MATERIALS);
+        reinterpret_cast<uint8_t*>(mesh) + ue58::O().OffMeshOverrideMaterials);
     if (reinterpret_cast<uintptr_t>(mats->Data) < 0x10000 || mats->Num <= 0 || mats->Num > 64) return;
     auto** matPtrs = reinterpret_cast<ue58::UObject**>(mats->Data);
 
@@ -91,7 +91,7 @@ void CameraMod::SetMeshFPOn(ue58::UObject* mesh, float fpOnVal) {
 
         if (m_NameFPOn.ComparisonIndex == 0) {
             auto* scalars = reinterpret_cast<TArrayRaw*>(
-                reinterpret_cast<uint8_t*>(mid) + ue58::OFF_MI_SCALAR_PARAMS);
+                reinterpret_cast<uint8_t*>(mid) + ue58::O().OffMiScalarParams);
             if (reinterpret_cast<uintptr_t>(scalars->Data) >= 0x10000 && scalars->Num > 0 && scalars->Num < 64) {
                 auto* raw = reinterpret_cast<uint8_t*>(scalars->Data);
                 for (int32_t s = 0; s < scalars->Num; ++s) {
@@ -121,10 +121,10 @@ void CameraMod::SetCrewFPMaterialCutout(ue58::UObject* pawn, bool enableCutout) 
     const float val = enableCutout ? 1.0f : 0.0f;
     auto* pBytes = reinterpret_cast<uint8_t*>(pawn);
 
-    ue58::UObject* mainMesh = *reinterpret_cast<ue58::UObject**>(pBytes + ue58::OFF_CHARACTER_MESH);
+    ue58::UObject* mainMesh = *reinterpret_cast<ue58::UObject**>(pBytes + ue58::O().OffCharacterMesh);
     SetMeshFPOn(mainMesh, val);
 
-    auto* parts = reinterpret_cast<TArrayRaw*>(pBytes + ue58::OFF_TJCHAR_PARTS);
+    auto* parts = reinterpret_cast<TArrayRaw*>(pBytes + ue58::O().OffTjCharParts);
     if (reinterpret_cast<uintptr_t>(parts->Data) >= 0x10000 && parts->Num > 0 && parts->Num <= 32) {
         auto** partPtrs = reinterpret_cast<ue58::UObject**>(parts->Data);
         for (int32_t i = 0; i < parts->Num; ++i) {
@@ -134,8 +134,8 @@ void CameraMod::SetCrewFPMaterialCutout(ue58::UObject* pawn, bool enableCutout) 
 }
 
 void CameraMod::SetPilotYawUnlock(bool unlock) {
-    uint8_t* addrHi = reinterpret_cast<uint8_t*>(ue58::GetImageBase() + ue58::RVA_SEAT_YAW_CLAMP_HI);
-    uint8_t* addrLo = reinterpret_cast<uint8_t*>(ue58::GetImageBase() + ue58::RVA_SEAT_YAW_CLAMP_LO);
+    uint8_t* addrHi = reinterpret_cast<uint8_t*>(ue58::GetImageBase() + ue58::O().RvaSeatYawHi);
+    uint8_t* addrLo = reinterpret_cast<uint8_t*>(ue58::GetImageBase() + ue58::O().RvaSeatYawLo);
     if (unlock && !m_YawClampUnlocked) {
         if (addrHi[0] == 0xF2 && addrHi[1] == 0x0F && addrHi[2] == 0x5D && addrHi[3] == 0x15 &&
             addrLo[0] == 0xF2 && addrLo[1] == 0x0F && addrLo[2] == 0x5F && addrLo[3] == 0x15) {
@@ -167,7 +167,7 @@ void CameraMod::SetPilotYawUnlock(bool unlock) {
 }
 
 void CameraMod::SetHeadVisible(ue58::UObject* pawn, bool showHead) {
-    uint8_t* jzAddr = reinterpret_cast<uint8_t*>(ue58::GetImageBase() + ue58::RVA_HEAD_SHRINK_JZ);
+    uint8_t* jzAddr = reinterpret_cast<uint8_t*>(ue58::GetImageBase() + ue58::O().RvaHeadShrinkJz);
 
     if (showHead && !m_HeadPatchActive) {
         if (*jzAddr == 0x74 && *(jzAddr + 1) == 0x1F) {
@@ -195,15 +195,15 @@ void CameraMod::SetHeadVisible(ue58::UObject* pawn, bool showHead) {
 
     if (showHead && pawn) {
         auto* pBytes = reinterpret_cast<uint8_t*>(pawn);
-        ue58::UObject* mesh = *reinterpret_cast<ue58::UObject**>(pBytes + ue58::OFF_CHARACTER_MESH);
+        ue58::UObject* mesh = *reinterpret_cast<ue58::UObject**>(pBytes + ue58::O().OffCharacterMesh);
         if (mesh) {
             ue58::UObject* animInst = *reinterpret_cast<ue58::UObject**>(
-                reinterpret_cast<uint8_t*>(mesh) + ue58::OFF_SKELMESH_ANIMINSTANCE);
+                reinterpret_cast<uint8_t*>(mesh) + ue58::O().OffSkelMeshAnimInstance);
             if (animInst) {
                 uint8_t* proxy = *reinterpret_cast<uint8_t**>(
-                    reinterpret_cast<uint8_t*>(animInst) + ue58::OFF_ANIMINST_PROXY);
+                    reinterpret_cast<uint8_t*>(animInst) + ue58::O().OffAnimInstProxy);
                 if (proxy) {
-                    auto* headScale = reinterpret_cast<ue58::FVector*>(proxy + ue58::OFF_PROXY_HEAD_SCALE);
+                    auto* headScale = reinterpret_cast<ue58::FVector*>(proxy + ue58::O().OffProxyHeadScale);
                     headScale->X = 1.0;
                     headScale->Y = 1.0;
                     headScale->Z = 1.0;
@@ -216,27 +216,29 @@ void CameraMod::SetHeadVisible(ue58::UObject* pawn, bool showHead) {
 void CameraMod::ApplyPawnRotationMode(ue58::UObject* pawn, bool enableFreeOrient) {
     if (!pawn) return;
     auto* pBytes = reinterpret_cast<uint8_t*>(pawn);
-    ue58::UObject* cmc = *reinterpret_cast<ue58::UObject**>(pBytes + ue58::OFF_CHARACTER_MOVEMENT);
+    ue58::UObject* cmc = *reinterpret_cast<ue58::UObject**>(pBytes + ue58::O().OffCharacterMovement);
     if (!cmc) return;
     auto* cBytes = reinterpret_cast<uint8_t*>(cmc);
 
-    uint8_t& yawByte    = *(pBytes + ue58::OFF_PAWN_USE_CTRL_ROT_BYTE);
-    uint8_t& orientByte = *(cBytes + ue58::OFF_CMC_ORIENT_ROT_BYTE);
+    uint8_t& yawByte    = *(pBytes + ue58::O().OffPawnUseCtrlRotByte);
+    uint8_t& orientByte = *(cBytes + ue58::O().OffCmcOrientRotByte);
+    const uint8_t yawMask    = ue58::O().MaskUseCtrlRotYaw;
+    const uint8_t orientMask = ue58::O().MaskOrientRotToMovement;
 
     if (!m_SavedRotFlags) {
-        m_OrigUseCtrlRotYaw = (yawByte & ue58::MASK_USE_CTRL_ROT_YAW) != 0;
-        m_OrigOrientToMove  = (orientByte & ue58::MASK_ORIENT_ROT_TO_MOVEMENT) != 0;
+        m_OrigUseCtrlRotYaw = (yawByte & yawMask) != 0;
+        m_OrigOrientToMove  = (orientByte & orientMask) != 0;
         m_SavedRotFlags = true;
     }
 
     if (enableFreeOrient) {
-        yawByte    &= ~ue58::MASK_USE_CTRL_ROT_YAW;
-        orientByte |=  ue58::MASK_ORIENT_ROT_TO_MOVEMENT;
+        yawByte    &= ~yawMask;
+        orientByte |=  orientMask;
     } else {
-        if (m_OrigUseCtrlRotYaw) yawByte |= ue58::MASK_USE_CTRL_ROT_YAW;
-        else                     yawByte &= ~ue58::MASK_USE_CTRL_ROT_YAW;
-        if (m_OrigOrientToMove)  orientByte |= ue58::MASK_ORIENT_ROT_TO_MOVEMENT;
-        else                     orientByte &= ~ue58::MASK_ORIENT_ROT_TO_MOVEMENT;
+        if (m_OrigUseCtrlRotYaw) yawByte |= yawMask;
+        else                     yawByte &= ~yawMask;
+        if (m_OrigOrientToMove)  orientByte |= orientMask;
+        else                     orientByte &= ~orientMask;
     }
 }
 
@@ -315,9 +317,9 @@ double CameraMod::ComputeCollisionFraction(ue58::UObject* pawn, const ue58::FVec
 bool CameraMod::IsPilotingPlane(ue58::UObject* pawn) const {
     if (!pawn) return false;
     auto* pBytes = reinterpret_cast<const uint8_t*>(pawn);
-    ue58::UObject* seat = *reinterpret_cast<ue58::UObject* const*>(pBytes + ue58::OFF_TJCREW_SEAT);
+    ue58::UObject* seat = *reinterpret_cast<ue58::UObject* const*>(pBytes + ue58::O().OffTjCrewSeat);
     if (!seat) return false;
-    uint8_t kind = *(reinterpret_cast<const uint8_t*>(seat) + ue58::OFF_TJSTATION_KIND);
+    uint8_t kind = *(reinterpret_cast<const uint8_t*>(seat) + ue58::O().OffTjStationKind);
     return (kind == 1 || kind == 2);
 }
 
@@ -344,7 +346,7 @@ void CameraMod::OnWorldChanged() {
 void CameraMod::PreUpdate(ue58::UObject* pcm) {
     if (pcm && m_HasAppliedVtOffset) {
         auto* baseBytes = reinterpret_cast<uint8_t*>(pcm);
-        auto* vtPov = reinterpret_cast<ue58::FMinimalViewInfo*>(baseBytes + ue58::OFF_PCM_VIEWTARGET_POV);
+        auto* vtPov = reinterpret_cast<ue58::FMinimalViewInfo*>(baseBytes + ue58::O().OffPcmViewTargetPov);
         vtPov->Location.X -= m_LastVtDx;
         vtPov->Location.Y -= m_LastVtDy;
         vtPov->Location.Z -= m_LastVtDz;
@@ -356,7 +358,7 @@ void CameraMod::PostUpdate(ue58::UObject* pcm, float deltaTime) {
     if (!pcm) return;
 
     auto* baseBytes = reinterpret_cast<uint8_t*>(pcm);
-    ue58::UObject* target = *reinterpret_cast<ue58::UObject**>(baseBytes + ue58::OFF_PCM_VIEWTARGET_TARGET);
+    ue58::UObject* target = *reinterpret_cast<ue58::UObject**>(baseBytes + ue58::O().OffPcmViewTargetTarget);
     bool isCharacter = target && (ue58::IsA(target, "TJCrew") || ue58::IsA(target, "Character"));
     if (!isCharacter) return;
 
@@ -409,8 +411,8 @@ void CameraMod::PostUpdate(ue58::UObject* pcm, float deltaTime) {
     }
     SetCrewFPMaterialCutout(target, false);
 
-    auto* cachePov = reinterpret_cast<ue58::FMinimalViewInfo*>(baseBytes + ue58::OFF_PCM_CAMCACHE_POV);
-    auto* vtPov    = reinterpret_cast<ue58::FMinimalViewInfo*>(baseBytes + ue58::OFF_PCM_VIEWTARGET_POV);
+    auto* cachePov = reinterpret_cast<ue58::FMinimalViewInfo*>(baseBytes + ue58::O().OffPcmCamCachePov);
+    auto* vtPov    = reinterpret_cast<ue58::FMinimalViewInfo*>(baseBytes + ue58::O().OffPcmViewTargetPov);
     const ue58::FVector origLoc = vtPov->Location;
 
     const double pitchRad = vtPov->Rotation.Pitch * (kPi / 180.0);

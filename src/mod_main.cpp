@@ -44,7 +44,7 @@ void __fastcall Hook_UpdateViewTarget(ue58::UObject* pcm, void* outVT, float del
     bool inGameplay = false;
     if (pcm) {
         auto* target = *reinterpret_cast<ue58::UObject**>(
-            reinterpret_cast<uint8_t*>(pcm) + ue58::OFF_PCM_VIEWTARGET_TARGET);
+            reinterpret_cast<uint8_t*>(pcm) + ue58::O().OffPcmViewTargetTarget);
         inGameplay = target && ue58::IsA(target, "TJCrew") &&
                      (mods::TelemetryMod::Get().GetCachedGameState() != nullptr);
         if (inGameplay) {
@@ -59,8 +59,11 @@ void __fastcall Hook_UpdateViewTarget(ue58::UObject* pcm, void* outVT, float del
 }
 
 bool InstallCameraHook() {
-    void** vtable = reinterpret_cast<void**>(ue58::GetImageBase() + ue58::RVA_PCM_VTABLE);
-    void** slot   = &vtable[ue58::VTABLE_IDX_DOUPDATECAMERA];
+    void** vtable = ue58::O().PcmVTable;
+    if (!vtable) {
+        vtable = reinterpret_cast<void**>(ue58::GetImageBase() + ue58::O().RvaPcmVTableFallback);
+    }
+    void** slot = &vtable[ue58::O().VtableIdxUpdateViewTarget];
 
     DWORD oldProtect = 0;
     if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect)) {
@@ -97,6 +100,7 @@ DWORD WINAPI ModThread(LPVOID) {
               static_cast<unsigned long long>(ue58::GetImageBase()));
 
     core::LoadConfig();
+    ue58::ResolveAll();
     mods::TelemetryMod::Get().Init();
     mods::CameraMod::Get().Init();
     mods::RescueMod::Get().Init();

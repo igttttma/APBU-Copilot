@@ -49,34 +49,34 @@ void RescueMod::Tick(ue58::UObject* pcm, ue58::UObject* crew) {
     if (!ue58::IsA(crew, "TJCrew")) return;
 
     auto* crewBytes = reinterpret_cast<const uint8_t*>(crew);
-    if ((*(crewBytes + ue58::OFF_TJCREW_BLOST)) != 0) return;
+    if ((*(crewBytes + ue58::O().OffTjCrewBLost)) != 0) return;
 
     ue58::UObject* pc = *reinterpret_cast<ue58::UObject* const*>(
-        reinterpret_cast<const uint8_t*>(pcm) + ue58::OFF_PCM_PCOWNER);
+        reinterpret_cast<const uint8_t*>(pcm) + ue58::O().OffPcmPCOwner);
     if (!pc) {
-        pc = *reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_PAWN_CONTROLLER);
+        pc = *reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::O().OffPawnController);
     }
     if (!pc || !ue58::IsA(pc, "TJPlayerController")) return;
 
     ue58::UObject* gs = TelemetryMod::Get().GetCachedGameState();
     if (gs) {
-        bool bStaging = (*(reinterpret_cast<const uint8_t*>(gs) + ue58::OFF_TJGS_BSTAGING)) != 0;
+        bool bStaging = (*(reinterpret_cast<const uint8_t*>(gs) + ue58::O().OffTjGsBStaging)) != 0;
         if (bStaging) return;
     }
 
     // Never auto-trigger while seated or climbing a ladder
-    if (*reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_TJCREW_SEAT) != nullptr) return;
-    if (*reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_TJCREW_CLIMBLADDER) != nullptr) return;
+    if (*reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::O().OffTjCrewSeat) != nullptr) return;
+    if (*reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::O().OffTjCrewClimbLadder) != nullptr) return;
 
-    ue58::UObject* root = *reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_ACTOR_ROOTCOMPONENT);
+    ue58::UObject* root = *reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::O().OffActorRootComponent);
     if (!root) return;
     const auto* loc = reinterpret_cast<const ue58::FVector*>(
-        reinterpret_cast<const uint8_t*>(root) + ue58::OFF_SCENE_REL_LOCATION);
+        reinterpret_cast<const uint8_t*>(root) + ue58::O().OffSceneRelLocation);
 
     bool airborne = false;
     ue58::UObject* plane = TelemetryMod::Get().GetCachedPlane();
     if (plane) {
-        uint8_t flags0 = *(reinterpret_cast<const uint8_t*>(plane) + ue58::OFF_TJPLANE_FLAGS0);
+        uint8_t flags0 = *(reinterpret_cast<const uint8_t*>(plane) + ue58::O().OffTjPlaneFlags0);
         airborne = (flags0 & 0x01) != 0;
     }
 

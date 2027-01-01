@@ -81,7 +81,7 @@ void TelemetryMod::Tick() {
         ue58::UObject* gsPlane = nullptr;
         if (foundGs) {
             gsPlane = *reinterpret_cast<ue58::UObject**>(
-                reinterpret_cast<uint8_t*>(foundGs) + ue58::OFF_TJGS_PLANE);
+                reinterpret_cast<uint8_t*>(foundGs) + ue58::O().OffTjGsPlane);
             if (gsPlane && !ue58::IsObjectAlive(gsPlane)) {
                 gsPlane = nullptr;
             }
@@ -102,7 +102,7 @@ void TelemetryMod::Tick() {
 
     t.Valid = true;
     const uint8_t* pBytes = reinterpret_cast<const uint8_t*>(m_CachedPlane);
-    const uint8_t* f      = pBytes + ue58::OFF_TJPLANE_FLIGHT;
+    const uint8_t* f      = pBytes + ue58::O().OffTjPlaneFlight;
 
     auto rdF = [&](size_t off) -> float {
         float v = 0.0f;
@@ -151,9 +151,9 @@ void TelemetryMod::Tick() {
     t.bBoost    = (b65 & 0x40) != 0;
     t.bGpws     = (b65 & 0x80) != 0;
 
-    t.ThreatKind = *(pBytes + ue58::OFF_TJPLANE_THREAT_KIND);
+    t.ThreatKind = *(pBytes + ue58::O().OffTjPlaneThreatKind);
     if (t.ThreatKind != 0) {
-        auto* tp = reinterpret_cast<const ue58::FVector*>(pBytes + ue58::OFF_TJPLANE_THREAT_POS);
+        auto* tp = reinterpret_cast<const ue58::FVector*>(pBytes + ue58::O().OffTjPlaneThreatPos);
         t.ThreatPosX = tp->X;
         t.ThreatPosY = tp->Y;
         t.ThreatPosZ = tp->Z;
@@ -161,8 +161,8 @@ void TelemetryMod::Tick() {
 
     if (m_CachedGameState) {
         const uint8_t* gsBytes = reinterpret_cast<const uint8_t*>(m_CachedGameState);
-        t.Phase = *(gsBytes + ue58::OFF_TJGS_PHASE);
-        const uint8_t* act = gsBytes + ue58::OFF_TJGS_ACTIVE;
+        t.Phase = *(gsBytes + ue58::O().OffTjGsPhase);
+        const uint8_t* act = gsBytes + ue58::O().OffTjGsActive;
         std::memcpy(&t.DistanceKm, act + 0x04, sizeof(float));
         std::memcpy(&t.RidgeX,     act + 0x14, sizeof(float));
         std::memcpy(&t.RidgeAlt,   act + 0x18, sizeof(float));
@@ -199,10 +199,10 @@ ue58::FVector TelemetryMod::GetPlaneCenter() const {
     ue58::FVector center{0.0, 0.0, 160.0};
     if (m_CachedPlane) {
         auto* pBytes = reinterpret_cast<const uint8_t*>(m_CachedPlane);
-        ue58::UObject* root = *reinterpret_cast<ue58::UObject* const*>(pBytes + ue58::OFF_ACTOR_ROOTCOMPONENT);
+        ue58::UObject* root = *reinterpret_cast<ue58::UObject* const*>(pBytes + ue58::O().OffActorRootComponent);
         if (root) {
             auto* loc = reinterpret_cast<const ue58::FVector*>(
-                reinterpret_cast<const uint8_t*>(root) + ue58::OFF_SCENE_REL_LOCATION);
+                reinterpret_cast<const uint8_t*>(root) + ue58::O().OffSceneRelLocation);
             center.X = loc->X;
             center.Y = loc->Y;
             center.Z = loc->Z + 160.0;

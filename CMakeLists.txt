@@ -13,6 +13,7 @@ add_library(APBUMod SHARED
     # Core infrastructure
     src/core/log.cpp
     src/core/config.cpp
+    src/core/ue58.cpp
 
     # Modular feature mods
     src/mods/camera_mod.cpp

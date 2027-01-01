@@ -19,6 +19,48 @@ constexpr const wchar_t* kDllName         = L"APBUMod.dll";
 constexpr const wchar_t* kUnloadEventName = L"Local\\APBUMod_UnloadEvent";
 constexpr UINT_PTR       kPollTimerId     = 1;
 
+// Verified target build fingerprint (++UE5+Release-5.8-CL-58210709)
+constexpr DWORD     kExpectedPeTimestamp = 0xD8DCA62A;
+constexpr ULONGLONG kExpectedFileSize    = 170912768ULL;
+
+bool CheckGameVersionMatches(DWORD pid) {
+    if (!pid) return true;
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hProc) return true; // Can't verify, don't false-alarm
+
+    wchar_t exePath[MAX_PATH * 2]{};
+    DWORD pathLen = static_cast<DWORD>(std::size(exePath));
+    BOOL gotPath = QueryFullProcessImageNameW(hProc, 0, exePath, &pathLen);
+    CloseHandle(hProc);
+    if (!gotPath) return true;
+
+    HANDLE hFile = CreateFileW(exePath, GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) return true;
+
+    LARGE_INTEGER fSize{};
+    bool sizeOk = GetFileSizeEx(hFile, &fSize) &&
+                  (static_cast<ULONGLONG>(fSize.QuadPart) == kExpectedFileSize);
+
+    IMAGE_DOS_HEADER dos{};
+    DWORD rd = 0;
+    bool tsOk = false;
+    if (ReadFile(hFile, &dos, sizeof(dos), &rd, nullptr) && rd == sizeof(dos) &&
+        dos.e_magic == IMAGE_DOS_SIGNATURE) {
+        if (SetFilePointer(hFile, dos.e_lfanew, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER) {
+            DWORD sig = 0;
+            IMAGE_FILE_HEADER fh{};
+            if (ReadFile(hFile, &sig, sizeof(sig), &rd, nullptr) && sig == IMAGE_NT_SIGNATURE &&
+                ReadFile(hFile, &fh, sizeof(fh), &rd, nullptr) && rd == sizeof(fh)) {
+                tsOk = (fh.TimeDateStamp == kExpectedPeTimestamp);
+            }
+        }
+    }
+    CloseHandle(hFile);
+    return sizeOk && tsOk;
+}
+
 // ============================================================================
 // Core Process & Injection Helpers
 // ============================================================================
@@ -214,15 +256,16 @@ bool IsSystemDarkTheme() {
 }
 
 struct GuiState {
-    bool         DarkMode    = true;
-    bool         LangZh      = true; // Default Chinese; toggleable via top-right slide switch
-    DWORD        Pid         = 0;
-    bool         Injected    = false;
-    bool         HoverMain   = false;
-    bool         HoverUnload = false;
-    bool         HoverLang   = false;
-    bool         PressMain   = false;
-    bool         PressUnload = false;
+    bool         DarkMode        = true;
+    bool         LangZh          = true; // Default Chinese; toggleable via top-right slide switch
+    DWORD        Pid             = 0;
+    bool         Injected        = false;
+    bool         VersionMismatch = false;
+    bool         HoverMain       = false;
+    bool         HoverUnload     = false;
+    bool         HoverLang       = false;
+    bool         PressMain       = false;
+    bool         PressUnload     = false;
 
     RECT RectMainBtn{};
     RECT RectUnloadBtn{};
@@ -327,10 +370,12 @@ void PaintGui(HWND hwnd) {
         const Color colFg    = dark ? Color(255, 228, 228, 231) : Color(255, 24, 24, 27);
         const Color colLine  = dark ? Color(255, 63, 63, 70)    : Color(255, 212, 212, 216);
         const Color colGreen = dark ? Color(255, 74, 222, 128)  : Color(255, 22, 163, 74);
+        const Color colWarn  = dark ? Color(255, 251, 191, 36)  : Color(255, 180, 83, 9);
 
         SolidBrush bgBrush(colBg);
         SolidBrush fgBrush(colFg);
         SolidBrush greenBrush(colGreen);
+        SolidBrush warnBrush(colWarn);
         Pen        fgPen(colFg, 1.5f * S);
         Pen        fgPenThick(colFg, 2.0f * S);
         Pen        linePen(colLine, 1.2f * S);
@@ -391,8 +436,17 @@ void PaintGui(HWND hwnd) {
             g.DrawString(L"EN", -1, &fNote, rRight, &sfCenter, zh ? &fgBrush : &bgBrush);
         }
 
+        // Optional version mismatch warning (only shown if game exe updated/differs)
+        float warnOff = 0.0f;
+        if (found && g_Gui.VersionMismatch) {
+            warnOff = 20.0f * S;
+            g.DrawString(zh ? L"警告：游戏版本不匹配，MOD 可能不可用"
+                            : L"Warning: Game version mismatch, MOD may not work",
+                         -1, &fNote, PointF(pad, procY + 22.0f * S), &warnBrush);
+        }
+
         // 2. Compact Sharp Inject / Reload (+ Unload) Button
-        const float btnY = 44.0f * S;
+        const float btnY = 44.0f * S + warnOff;
         const float btnH = 44.0f * S;
 
         if (found && g_Gui.Injected) {
@@ -431,7 +485,7 @@ void PaintGui(HWND hwnd) {
         }
 
         // Sharp horizontal divider
-        const float divY = 102.0f * S;
+        const float divY = 102.0f * S + warnOff;
         g.DrawLine(&linePen, pad, divY, pad + cw, divY);
 
         // 3. Keybind Text (Left) + Gamepad D-Pad Diagram (Right)
@@ -488,8 +542,10 @@ void RefreshState(HWND hwnd) {
         InvalidateRect(hwnd, nullptr, FALSE);
     }
     if (pid != g_Gui.Pid || inj != g_Gui.Injected) {
-        g_Gui.Pid      = pid;
-        g_Gui.Injected = inj;
+        bool mismatch = pid ? !CheckGameVersionMatches(pid) : false;
+        g_Gui.Pid             = pid;
+        g_Gui.Injected        = inj;
+        g_Gui.VersionMismatch = mismatch;
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
