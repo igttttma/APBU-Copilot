@@ -327,44 +327,44 @@ void PaintGui(HWND hwnd) {
 
         // Use UnitPixel * S so fonts always scale in exact lockstep with DPI-scaled layout
         FontFamily ff(L"Microsoft YaHei UI");
-        Font fTitle(&ff, 22.0f * S, FontStyleBold, UnitPixel);
-        Font fHeading(&ff, 15.0f * S, FontStyleBold, UnitPixel);
-        Font fBody(&ff, 13.5f * S, FontStyleRegular, UnitPixel);
-        Font fBtn(&ff, 19.0f * S, FontStyleBold, UnitPixel);
-        Font fBtnSm(&ff, 15.0f * S, FontStyleBold, UnitPixel);
+        Font fTitle(&ff, 18.0f * S, FontStyleBold, UnitPixel);
+        Font fHeading(&ff, 13.5f * S, FontStyleBold, UnitPixel);
+        Font fBody(&ff, 12.5f * S, FontStyleRegular, UnitPixel);
+        Font fBtn(&ff, 16.0f * S, FontStyleBold, UnitPixel);
+        Font fBtnSm(&ff, 13.5f * S, FontStyleBold, UnitPixel);
 
         StringFormat sfCenter;
         sfCenter.SetAlignment(StringAlignmentCenter);
         sfCenter.SetLineAlignment(StringAlignmentCenter);
 
-        const float pad = 28.0f * S;
+        const float pad = 20.0f * S;
         const float cw  = static_cast<float>(w) - pad * 2.0f;
 
         // 1. Title
-        g.DrawString(L"APBU MOD 注入器", -1, &fTitle, PointF(pad, 22.0f * S), &fgBrush);
+        g.DrawString(L"APBU MOD 注入器", -1, &fTitle, PointF(pad, 14.0f * S), &fgBrush);
 
         // 2. Process Detection Row (Green when found, monochrome when waiting)
         const bool found = (g_Gui.Pid != 0);
-        const float procY = 72.0f * S;
+        const float procY = 48.0f * S;
 
         if (found) {
-            g.FillRectangle(&greenBrush, pad, procY + 4.0f * S, 12.0f * S, 12.0f * S);
+            g.FillRectangle(&greenBrush, pad, procY + 3.0f * S, 10.0f * S, 10.0f * S);
             std::wstring pTxt = L"游戏运行中  PID " + std::to_wstring(g_Gui.Pid) +
                                 (g_Gui.Injected ? L"  [已注入]" : L"  [未注入]");
-            g.DrawString(pTxt.c_str(), -1, &fHeading, PointF(pad + 22.0f * S, procY), &greenBrush);
+            g.DrawString(pTxt.c_str(), -1, &fHeading, PointF(pad + 18.0f * S, procY), &greenBrush);
         } else {
-            g.DrawRectangle(&fgPenThick, pad, procY + 4.0f * S, 12.0f * S, 12.0f * S);
+            g.DrawRectangle(&fgPenThick, pad, procY + 3.0f * S, 10.0f * S, 10.0f * S);
             g.DrawString(L"等待游戏启动...", -1, &fHeading,
-                         PointF(pad + 22.0f * S, procY), &fgBrush);
+                         PointF(pad + 18.0f * S, procY), &fgBrush);
         }
 
-        // 3. Big Sharp Inject / Reload (+ Unload) Button
-        const float btnY = 114.0f * S;
-        const float btnH = 62.0f * S;
+        // 3. Compact Sharp Inject / Reload (+ Unload) Button
+        const float btnY = 78.0f * S;
+        const float btnH = 46.0f * S;
 
         if (found && g_Gui.Injected) {
-            float unloadW = 108.0f * S;
-            float gap     = 12.0f * S;
+            float unloadW = 86.0f * S;
+            float gap     = 10.0f * S;
             float mainW   = cw - unloadW - gap;
 
             RectF rMain(pad, btnY, mainW, btnH);
@@ -399,37 +399,37 @@ void PaintGui(HWND hwnd) {
 
         // Action feedback line
         if (!g_Gui.StatusText.empty()) {
-            RectF stRect(pad, btnY + btnH + 10.0f * S, cw, 24.0f * S);
+            RectF stRect(pad, btnY + btnH + 6.0f * S, cw, 20.0f * S);
             g.DrawString(g_Gui.StatusText.c_str(), -1, &fBody, stRect, &sfCenter, &fgBrush);
         }
 
         // Sharp horizontal divider
-        const float divY = 222.0f * S;
+        const float divY = 156.0f * S;
         g.DrawLine(&fgPen, pad, divY, pad + cw, divY);
 
-        // 4. Keybind & Gamepad Diagram Section
-        g.DrawString(L"按键与手柄说明", -1, &fHeading, PointF(pad, divY + 18.0f * S), &fgBrush);
+        // 4. Compact Keybind & Gamepad Diagram Section
+        g.DrawString(L"按键与手柄说明", -1, &fHeading, PointF(pad, divY + 12.0f * S), &fgBrush);
 
-        const float dpadCx = pad + 64.0f * S;
-        const float dpadCy = divY + 128.0f * S;
-        DrawFlatDpad(g, dpadCx, dpadCy, 44.0f * S, 24.0f * S, S, colFg, colBg);
+        const float dpadCx = pad + 48.0f * S;
+        const float dpadCy = divY + 94.0f * S;
+        DrawFlatDpad(g, dpadCx, dpadCy, 34.0f * S, 20.0f * S, S, colFg, colBg);
 
-        RectF capRect(pad, dpadCy + 56.0f * S, 128.0f * S, 24.0f * S);
+        RectF capRect(pad, dpadCy + 42.0f * S, 96.0f * S, 20.0f * S);
         g.DrawString(L"手柄十字键", -1, &fBody, capRect, &sfCenter, &fgBrush);
 
-        const float tx = pad + 154.0f * S;
+        const float tx = pad + 116.0f * S;
 
         // Connector lines from D-Pad UP & DOWN to text rows
-        g.DrawLine(&fgPen, dpadCx + 14.0f * S, dpadCy - 30.0f * S, tx - 10.0f * S, divY + 84.0f * S);
-        g.DrawLine(&fgPen, dpadCx + 14.0f * S, dpadCy + 30.0f * S, tx - 10.0f * S, divY + 162.0f * S);
+        g.DrawLine(&fgPen, dpadCx + 12.0f * S, dpadCy - 23.0f * S, tx - 8.0f * S, divY + 62.0f * S);
+        g.DrawLine(&fgPen, dpadCx + 12.0f * S, dpadCy + 23.0f * S, tx - 8.0f * S, divY + 122.0f * S);
 
         // Row 1: F1 / D-Pad Up
-        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 64.0f * S), &fgBrush);
-        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 88.0f * S), &fgBrush);
+        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 46.0f * S), &fgBrush);
+        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 67.0f * S), &fgBrush);
 
         // Row 2: F6 / D-Pad Down
-        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 142.0f * S), &fgBrush);
-        g.DrawString(L"开关自动回舱 (冷却 29s)", -1, &fBody, PointF(tx, divY + 166.0f * S), &fgBrush);
+        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 106.0f * S), &fgBrush);
+        g.DrawString(L"开关自动回舱 (冷却 29s)", -1, &fBody, PointF(tx, divY + 127.0f * S), &fgBrush);
     }
 
     BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
@@ -596,8 +596,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     RegisterClassExW(&wc);
 
     const float initScale = GetWindowDpiScale(nullptr);
-    const int kWinW = static_cast<int>(460.0f * initScale + 0.5f);
-    const int kWinH = static_cast<int>(454.0f * initScale + 0.5f);
+    const int kWinW = static_cast<int>(370.0f * initScale + 0.5f);
+    const int kWinH = static_cast<int>(326.0f * initScale + 0.5f);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT wr{ 0, 0, kWinW, kWinH };
     AdjustWindowRect(&wr, style, FALSE);
