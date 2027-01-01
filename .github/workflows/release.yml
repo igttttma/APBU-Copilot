@@ -1,0 +1,106 @@
+name: Build & Release APBU Copilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0 -> tag v1.0)'
+        required: true
+        default: '1.0'
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure & Build (Release, Ninja)
+        shell: pwsh
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target APBUCopilot
+
+      - name: Verify single-file executable
+        id: verify
+        shell: pwsh
+        run: |
+          $dll = Get-Item "build/APBUMod.dll"
+          $exe = Get-Item "build/APBUCopilot.exe"
+          Write-Host "APBUMod.dll     : $($dll.Length) bytes"
+          Write-Host "APBUCopilot.exe : $($exe.Length) bytes"
+          if ($exe.Length -le $dll.Length) {
+            throw "APBUCopilot.exe ($($exe.Length)) is not larger than APBUMod.dll ($($dll.Length)); embedded resource missing!"
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLower()
+          Write-Host "SHA-256         : $hash"
+          echo "sha256=$hash" >> $env:GITHUB_OUTPUT
+          echo "size_kb=$([math]::Round($exe.Length / 1KB, 1))" >> $env:GITHUB_OUTPUT
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: APBUCopilot-win64
+          path: build/APBUCopilot.exe
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          EXE_SHA256: ${{ steps.verify.outputs.sha256 }}
+          EXE_SIZE_KB: ${{ steps.verify.outputs.size_kb }}
+        run: |
+          $tag = if ($env:INPUT_VERSION.StartsWith("v")) { $env:INPUT_VERSION } else { "v$($env:INPUT_VERSION)" }
+          $title = "APBU Copilot $tag"
+          $notes = @"
+          ## APBU Copilot $tag
+
+          *All Passengers Buckle Up Demo* 单文件运行时辅助工具 / Standalone Runtime Mod & Launcher.
+
+          ### 下载与使用 / Usage
+          1. 下载下方单文件 **`APBUCopilot.exe`**（已内嵌 `APBUMod.dll`，无需额外文件）。
+          2. 启动游戏 `TrashJet-Win64-Shipping.exe`，点击 **加载到游戏** 即可启用。
+
+          ### 快捷键 / Hotkeys
+          - **键盘 `F1` / 手柄十字键 `↑`**：循环切换第一 / 第三人称视角
+          - **键盘 `F6` / 手柄十字键 `↓`**：开关自动救援（掉出舱外自动拉回，游戏机制限制 30s 冷却）
+          - **键盘 `F8` / 手柄十字键 `→`**：现金 +1000（仅单人 / 房主可用）
+
+          ### 文件校验 / Checksum
+          - File: ``APBUCopilot.exe`` (${env:EXE_SIZE_KB} KB)
+          - SHA-256: ``${env:EXE_SHA256}``
+          "@
+
+          $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding UTF8
+
+          $extraFlags = @()
+          if ($env:INPUT_PRERELEASE -eq "true") {
+            $extraFlags += "--prerelease"
+          }
+
+          gh release create $tag "build/APBUCopilot.exe#APBUCopilot.exe" `
+            --title $title `
+            --notes-file $notesFile `
+            --target $env:GITHUB_SHA `
+            @extraFlags
