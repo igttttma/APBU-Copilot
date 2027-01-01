@@ -215,16 +215,18 @@ bool IsSystemDarkTheme() {
 
 struct GuiState {
     bool         DarkMode    = true;
+    bool         LangZh      = true; // Default Chinese; toggleable via top-right slide switch
     DWORD        Pid         = 0;
     bool         Injected    = false;
     bool         HoverMain   = false;
     bool         HoverUnload = false;
+    bool         HoverLang   = false;
     bool         PressMain   = false;
     bool         PressUnload = false;
-    std::wstring StatusText;
 
     RECT RectMainBtn{};
     RECT RectUnloadBtn{};
+    RECT RectLangSwitch{};
 };
 
 GuiState g_Gui;
@@ -342,24 +344,46 @@ void PaintGui(HWND hwnd) {
 
         const float pad = 20.0f * S;
         const float cw  = static_cast<float>(w) - pad * 2.0f;
+        const bool  zh  = g_Gui.LangZh;
 
-        // 1. Process Detection Row
+        // 1. Process Detection Row (left) + Language Slide Toggle (top-right)
         const bool found = (g_Gui.Pid != 0);
         const float procY = 14.0f * S;
 
         if (found) {
             g.FillRectangle(&greenBrush, pad, procY + 3.0f * S, 10.0f * S, 10.0f * S);
-            std::wstring pTxt = L"游戏运行中  PID " + std::to_wstring(g_Gui.Pid) +
-                                (g_Gui.Injected ? L"  [已注入]" : L"  [未注入]");
+            std::wstring pTxt = (zh ? L"游戏运行中  PID " : L"Game Running  PID ") + std::to_wstring(g_Gui.Pid) +
+                                (g_Gui.Injected ? (zh ? L"  [已注入]" : L"  [Loaded]")
+                                                : (zh ? L"  [未注入]" : L"  [Ready]"));
             g.DrawString(pTxt.c_str(), -1, &fHeading, PointF(pad + 18.0f * S, procY), &greenBrush);
         } else {
             g.DrawRectangle(&fgPenThick, pad, procY + 3.0f * S, 10.0f * S, 10.0f * S);
-            g.DrawString(L"等待游戏启动...", -1, &fHeading,
+            g.DrawString(zh ? L"等待游戏启动..." : L"Waiting for game...", -1, &fHeading,
                          PointF(pad + 18.0f * S, procY), &fgBrush);
         }
 
+        // Top-right flat slide switch: [ 中 | EN ]
+        {
+            const float swW = 64.0f * S;
+            const float swH = 22.0f * S;
+            const float swX = pad + cw - swW;
+            const float swY = procY - 2.0f * S;
+            RectF rSw(swX, swY, swW, swH);
+            g_Gui.RectLangSwitch = { (LONG)rSw.X, (LONG)rSw.Y, (LONG)(rSw.X + rSw.Width), (LONG)(rSw.Y + rSw.Height) };
+
+            RectF rLeft(swX, swY, swW * 0.5f, swH);
+            RectF rRight(swX + swW * 0.5f, swY, swW * 0.5f, swH);
+
+            g.FillRectangle(&bgBrush, rSw);
+            g.FillRectangle(&fgBrush, zh ? rLeft : rRight);
+            g.DrawRectangle(g_Gui.HoverLang ? &fgPenThick : &fgPen, rSw);
+
+            g.DrawString(L"中", -1, &fNote, rLeft,  &sfCenter, zh ? &bgBrush : &fgBrush);
+            g.DrawString(L"EN", -1, &fNote, rRight, &sfCenter, zh ? &fgBrush : &bgBrush);
+        }
+
         // 2. Compact Sharp Inject / Reload (+ Unload) Button
-        const float btnY = 42.0f * S;
+        const float btnY = 44.0f * S;
         const float btnH = 44.0f * S;
 
         if (found && g_Gui.Injected) {
@@ -375,12 +399,12 @@ void PaintGui(HWND hwnd) {
             bool invMain = g_Gui.HoverMain || g_Gui.PressMain;
             g.FillRectangle(invMain ? &fgBrush : &bgBrush, rMain);
             g.DrawRectangle(&fgPenThick, rMain);
-            g.DrawString(L"重新注入", -1, &fBtn, rMain, &sfCenter, invMain ? &bgBrush : &fgBrush);
+            g.DrawString(zh ? L"重新注入" : L"Reload MOD", -1, &fBtn, rMain, &sfCenter, invMain ? &bgBrush : &fgBrush);
 
             bool invUnl = g_Gui.HoverUnload || g_Gui.PressUnload;
             g.FillRectangle(invUnl ? &fgBrush : &bgBrush, rUnl);
             g.DrawRectangle(&fgPenThick, rUnl);
-            g.DrawString(L"卸载", -1, &fBtnSm, rUnl, &sfCenter, invUnl ? &bgBrush : &fgBrush);
+            g.DrawString(zh ? L"卸载" : L"Unload", -1, &fBtnSm, rUnl, &sfCenter, invUnl ? &bgBrush : &fgBrush);
         } else {
             RectF rMain(pad, btnY, cw, btnH);
             g_Gui.RectMainBtn   = { (LONG)rMain.X, (LONG)rMain.Y, (LONG)(rMain.X + rMain.Width), (LONG)(rMain.Y + rMain.Height) };
@@ -390,41 +414,45 @@ void PaintGui(HWND hwnd) {
                 bool inv = g_Gui.HoverMain || g_Gui.PressMain;
                 g.FillRectangle(inv ? &fgBrush : &greenBrush, rMain);
                 g.DrawRectangle(inv ? &fgPenThick : &greenPen, rMain);
-                g.DrawString(L"注入 MOD", -1, &fBtn, rMain, &sfCenter, &bgBrush);
+                g.DrawString(zh ? L"注入 MOD" : L"Inject MOD", -1, &fBtn, rMain, &sfCenter, &bgBrush);
             } else {
                 g.DrawRectangle(&fgPen, rMain);
-                g.DrawString(L"请先启动游戏", -1, &fBtn, rMain, &sfCenter, &fgBrush);
+                g.DrawString(zh ? L"请先启动游戏" : L"Launch Game First", -1, &fBtn, rMain, &sfCenter, &fgBrush);
             }
         }
 
         // Sharp horizontal divider
-        const float divY = 100.0f * S;
+        const float divY = 102.0f * S;
         g.DrawLine(&linePen, pad, divY, pad + cw, divY);
 
-        // 3. Keybind & Gamepad Diagram Section
-        const float dpadCx = pad + 48.0f * S;
+        // 3. Keybind Text (Left) + Gamepad D-Pad Diagram (Right)
+        const float dpadCx = pad + cw - 48.0f * S;
         const float dpadCy = divY + 54.0f * S;
         DrawFlatDpad(g, dpadCx, dpadCy, 32.0f * S, 19.0f * S, S, colFg, colBg);
 
-        RectF capRect(pad, dpadCy + 38.0f * S, 96.0f * S, 20.0f * S);
-        g.DrawString(L"手柄十字键", -1, &fBody, capRect, &sfCenter, &fgBrush);
+        RectF capRect(dpadCx - 48.0f * S, dpadCy + 38.0f * S, 96.0f * S, 20.0f * S);
+        g.DrawString(zh ? L"手柄十字键" : L"D-Pad", -1, &fBody, capRect, &sfCenter, &fgBrush);
 
-        const float tx = pad + 122.0f * S;
+        // Connector lines from left text block to D-Pad UP & DOWN on the right
+        const float lineStartX = dpadCx - 56.0f * S;
+        g.DrawLine(&linePen, lineStartX, divY + 30.0f * S, dpadCx - 11.0f * S, dpadCy - 22.0f * S);
+        g.DrawLine(&linePen, lineStartX, divY + 84.0f * S, dpadCx - 11.0f * S, dpadCy + 22.0f * S);
 
-        // Connector lines from D-Pad UP & DOWN to text rows
-        g.DrawLine(&linePen, dpadCx + 11.0f * S, dpadCy - 22.0f * S, tx - 10.0f * S, divY + 30.0f * S);
-        g.DrawLine(&linePen, dpadCx + 11.0f * S, dpadCy + 22.0f * S, tx - 10.0f * S, divY + 84.0f * S);
+        // Row 1: Keyboard F1 / D-Pad Up
+        g.DrawString(zh ? L"键盘 F1  /  十字键 ↑" : L"Key F1  /  D-Pad ↑",
+                     -1, &fHeading, PointF(pad, divY + 14.0f * S), &fgBrush);
+        g.DrawString(zh ? L"循环切换第一 / 第三人称视角" : L"Cycle 1st / 3rd Person Camera",
+                     -1, &fBody, PointF(pad, divY + 35.0f * S), &fgBrush);
 
-        // Row 1: F1 / D-Pad Up
-        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 14.0f * S), &fgBrush);
-        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 35.0f * S), &fgBrush);
-
-        // Row 2: F6 / D-Pad Down
-        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 68.0f * S), &fgBrush);
-        g.DrawString(L"开关自动救援（若掉出舱外，会被自动拉回）", -1, &fBody, PointF(tx, divY + 89.0f * S), &fgBrush);
+        // Row 2: Keyboard F6 / D-Pad Down
+        g.DrawString(zh ? L"键盘 F6  /  十字键 ↓" : L"Key F6  /  D-Pad ↓",
+                     -1, &fHeading, PointF(pad, divY + 68.0f * S), &fgBrush);
+        g.DrawString(zh ? L"开关自动救援（若掉出舱外，会被自动拉回）" : L"Toggle Auto-Rescue (Saves Falls)",
+                     -1, &fBody, PointF(pad, divY + 89.0f * S), &fgBrush);
 
         // Full-width single-line cooldown note at bottom
-        g.DrawString(L"由于游戏机制限制，单次拉回后有30s冷却时间，过后自动救援可继续生效",
+        g.DrawString(zh ? L"由于游戏机制限制，单次拉回后有30s冷却时间，过后自动救援可继续生效"
+                        : L"Game enforces a 30s cooldown per rescue before auto-rescue triggers again.",
                      -1, &fNote, PointF(pad, divY + 122.0f * S), &fgBrush);
     }
 
@@ -488,17 +516,25 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
         bool hm = (g_Gui.Pid != 0) && PtInRect(&g_Gui.RectMainBtn, pt);
         bool hu = (g_Gui.Pid != 0 && g_Gui.Injected) && PtInRect(&g_Gui.RectUnloadBtn, pt);
-        if (hm != g_Gui.HoverMain || hu != g_Gui.HoverUnload) {
+        bool hl = PtInRect(&g_Gui.RectLangSwitch, pt) != 0;
+        if (hm != g_Gui.HoverMain || hu != g_Gui.HoverUnload || hl != g_Gui.HoverLang) {
             g_Gui.HoverMain   = hm;
             g_Gui.HoverUnload = hu;
+            g_Gui.HoverLang   = hl;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
-        SetCursor(LoadCursorW(nullptr, (hm || hu) ? IDC_HAND : IDC_ARROW));
+        SetCursor(LoadCursorW(nullptr, (hm || hu || hl) ? IDC_HAND : IDC_ARROW));
         return 0;
     }
 
     case WM_LBUTTONDOWN: {
         POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+        if (PtInRect(&g_Gui.RectLangSwitch, pt)) {
+            g_Gui.LangZh = !g_Gui.LangZh;
+            SetWindowTextW(hwnd, g_Gui.LangZh ? L"APBU MOD 注入器" : L"APBU MOD Injector");
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         if (g_Gui.Pid != 0 && PtInRect(&g_Gui.RectMainBtn, pt)) {
             g_Gui.PressMain = true;
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -516,24 +552,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         g_Gui.PressMain = g_Gui.PressUnload = false;
 
         if (doMain && g_Gui.Pid != 0) {
-            std::wstring msgOut;
             if (g_Gui.Injected) {
-                if (SignalUnload(g_Gui.Pid, &msgOut)) {
+                if (SignalUnload(g_Gui.Pid)) {
                     Sleep(150);
-                    if (InjectDll(g_Gui.Pid, GetDllFullPath(), &msgOut)) {
-                        msgOut = L"重新注入成功";
-                    }
+                    InjectDll(g_Gui.Pid, GetDllFullPath());
                 }
             } else {
-                InjectDll(g_Gui.Pid, GetDllFullPath(), &msgOut);
+                InjectDll(g_Gui.Pid, GetDllFullPath());
             }
-            g_Gui.StatusText = msgOut;
             RefreshState(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
         } else if (doUnload && g_Gui.Pid != 0) {
-            std::wstring msgOut;
-            SignalUnload(g_Gui.Pid, &msgOut);
-            g_Gui.StatusText = msgOut;
+            SignalUnload(g_Gui.Pid);
             RefreshState(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
         } else {
