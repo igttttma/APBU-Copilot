@@ -28,15 +28,16 @@ void**             g_PcmVTableSlot        = nullptr;
 void __fastcall Hook_UpdateViewTarget(ue58::UObject* pcm, void* outVT, float deltaTime) {
     g_InFlightCalls.fetch_add(1, std::memory_order_acquire);
 
-    mods::CameraMod::Get().PreUpdate(pcm);
-    g_OrigUpdateViewTarget(pcm, outVT, deltaTime);
-
     // Detect world/PlayerCameraManager swap (e.g. ClientTravel into multiplayer lobby)
     static ue58::UObject* s_LastPcm = nullptr;
     if (pcm != s_LastPcm) {
         s_LastPcm = pcm;
+        mods::CameraMod::Get().OnWorldChanged();
         mods::TelemetryMod::Get().InvalidateCache();
     }
+
+    mods::CameraMod::Get().PreUpdate(pcm);
+    g_OrigUpdateViewTarget(pcm, outVT, deltaTime);
 
     // Strictly GameThread: sample telemetry, evaluate auto-rescue, and apply camera offset
     mods::TelemetryMod::Get().Tick();

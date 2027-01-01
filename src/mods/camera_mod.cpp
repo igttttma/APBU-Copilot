@@ -76,20 +76,23 @@ void CameraMod::CycleMode(const char* sourceTag) {
 }
 
 void CameraMod::SetMeshFPOn(ue58::UObject* mesh, float fpOnVal) {
-    if (!mesh || !m_FnSetScalarParam) return;
+    if (reinterpret_cast<uintptr_t>(mesh) < 0x10000 || !m_FnSetScalarParam) return;
+    if ((mesh->ObjectFlags & 0x00C00000) != 0) return;
+
     auto* mats = reinterpret_cast<TArrayRaw*>(
         reinterpret_cast<uint8_t*>(mesh) + ue58::OFF_MESH_OVERRIDE_MATERIALS);
-    if (!mats->Data || mats->Num <= 0 || mats->Num > 64) return;
+    if (reinterpret_cast<uintptr_t>(mats->Data) < 0x10000 || mats->Num <= 0 || mats->Num > 64) return;
     auto** matPtrs = reinterpret_cast<ue58::UObject**>(mats->Data);
 
     for (int32_t i = 0; i < mats->Num; ++i) {
         ue58::UObject* mid = matPtrs[i];
-        if (!mid) continue;
+        if (reinterpret_cast<uintptr_t>(mid) < 0x10000) continue;
+        if ((mid->ObjectFlags & 0x00C00000) != 0) continue;
 
         if (m_NameFPOn.ComparisonIndex == 0) {
             auto* scalars = reinterpret_cast<TArrayRaw*>(
                 reinterpret_cast<uint8_t*>(mid) + ue58::OFF_MI_SCALAR_PARAMS);
-            if (scalars->Data && scalars->Num > 0 && scalars->Num < 64) {
+            if (reinterpret_cast<uintptr_t>(scalars->Data) >= 0x10000 && scalars->Num > 0 && scalars->Num < 64) {
                 auto* raw = reinterpret_cast<uint8_t*>(scalars->Data);
                 for (int32_t s = 0; s < scalars->Num; ++s) {
                     ue58::FName fn = *reinterpret_cast<ue58::FName*>(raw + s * 36);
@@ -112,7 +115,9 @@ void CameraMod::SetMeshFPOn(ue58::UObject* mesh, float fpOnVal) {
 }
 
 void CameraMod::SetCrewFPMaterialCutout(ue58::UObject* pawn, bool enableCutout) {
-    if (!pawn || !m_FnSetScalarParam) return;
+    if (reinterpret_cast<uintptr_t>(pawn) < 0x10000 || !m_FnSetScalarParam) return;
+    if ((pawn->ObjectFlags & 0x00C00000) != 0) return;
+
     const float val = enableCutout ? 1.0f : 0.0f;
     auto* pBytes = reinterpret_cast<uint8_t*>(pawn);
 
@@ -120,7 +125,7 @@ void CameraMod::SetCrewFPMaterialCutout(ue58::UObject* pawn, bool enableCutout) 
     SetMeshFPOn(mainMesh, val);
 
     auto* parts = reinterpret_cast<TArrayRaw*>(pBytes + ue58::OFF_TJCHAR_PARTS);
-    if (parts->Data && parts->Num > 0 && parts->Num <= 32) {
+    if (reinterpret_cast<uintptr_t>(parts->Data) >= 0x10000 && parts->Num > 0 && parts->Num <= 32) {
         auto** partPtrs = reinterpret_cast<ue58::UObject**>(parts->Data);
         for (int32_t i = 0; i < parts->Num; ++i) {
             SetMeshFPOn(partPtrs[i], val);
@@ -316,6 +321,26 @@ bool CameraMod::IsPilotingPlane(ue58::UObject* pawn) const {
     return (kind == 1 || kind == 2);
 }
 
+void CameraMod::OnWorldChanged() {
+    // World / PlayerCameraManager swapped (ClientTravel / room switch / main menu):
+    // Never touch actors from the previous world (may be partially torn down / pending GC).
+    m_LastPawn           = nullptr;
+    m_HasAppliedVtOffset = false;
+    m_LastVtDx = m_LastVtDy = m_LastVtDz = 0.0;
+    m_LastPiloting       = false;
+    m_SavedRotFlags      = false;
+    m_CurrentArmFrac     = 1.0;
+    {
+        std::lock_guard<std::mutex> lock(m_VisMutex);
+        m_HiddenByGameComps.clear();
+    }
+    SetPilotYawUnlock(false);
+    SetHeadVisible(nullptr, false);
+    if (m_Mode.load(std::memory_order_relaxed) != static_cast<int>(core::CamMode::FirstPerson)) {
+        m_NeedStateRefresh.store(true, std::memory_order_relaxed);
+    }
+}
+
 void CameraMod::PreUpdate(ue58::UObject* pcm) {
     if (pcm && m_HasAppliedVtOffset) {
         auto* baseBytes = reinterpret_cast<uint8_t*>(pcm);
@@ -358,8 +383,8 @@ void CameraMod::PostUpdate(ue58::UObject* pcm, float deltaTime) {
     }
 
     if (target != m_LastPawn) {
-        // Guard against UAF after ClientTravel / level transition GC
-        if (m_LastPawn && ue58::IsObjectAlive(m_LastPawn)) {
+        // Only restore previous pawn if we were actively in 3rd-person AND it is still alive
+        if (tp && m_LastPawn && ue58::IsObjectAlive(m_LastPawn)) {
             ApplyPawnState(m_LastPawn, false);
         } else if (m_LastPawn) {
             std::lock_guard<std::mutex> lock(m_VisMutex);

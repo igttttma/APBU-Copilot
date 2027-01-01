@@ -16,10 +16,12 @@ public:
     void Init();
     void CycleMode(const char* sourceTag);
 
-    // Called inside Hook_DoUpdateCamera BEFORE original DoUpdateCamera
+    // Called inside Hook_UpdateViewTarget BEFORE original UpdateViewTarget
     void PreUpdate(ue58::UObject* pcm);
-    // Called inside Hook_DoUpdateCamera AFTER original DoUpdateCamera
+    // Called inside Hook_UpdateViewTarget AFTER original UpdateViewTarget
     void PostUpdate(ue58::UObject* pcm, float deltaTime);
+    // Called whenever PlayerCameraManager changes (ClientTravel / room switch / main menu)
+    void OnWorldChanged();
     // Restores all game state & patches cleanly before unload
     void Shutdown();
 
