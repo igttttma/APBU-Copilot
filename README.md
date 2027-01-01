@@ -87,6 +87,3 @@ cmake --build build --target APBUCopilot
 ```
 
 构建完成后，单文件成品位于 `build/APBUCopilot.exe`。
-
-### GitHub Actions 发布
-仓库内置手动触发工作流 [.github/workflows/release.yml](.github/workflows/release.yml)：在 Actions 页面点击 **Run workflow** 并填写版本号（如 `1.0`），即可自动编译 Release 单文件并创建对应 Tag 的 GitHub Release。
