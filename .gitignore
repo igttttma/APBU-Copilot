@@ -1,0 +1,29 @@
+# Build outputs
+build/
+out/
+cmake-build-*/
+
+# Compiled binaries & debug symbols
+*.dll
+*.exe
+*.pdb
+*.lib
+*.exp
+*.obj
+*.ilk
+*.idb
+
+# Runtime logs
+*.log
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# IDE / Editor
+.vs/
+*.suo
+*.user
+*.sln.docstates
+.DS_Store
+Thumbs.db
