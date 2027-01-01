@@ -19,15 +19,16 @@ HMODULE           g_hModule = nullptr;
 std::atomic<bool> g_Running{true};
 std::atomic<int>  g_InFlightCalls{0};
 
-using FnDoUpdateCamera = void(__fastcall*)(ue58::UObject* self, float deltaTime);
-FnDoUpdateCamera g_OrigDoUpdateCamera = nullptr;
-void**           g_PcmVTableSlot      = nullptr;
+// APlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime) @ vtable[270] (+0x870)
+using FnUpdateViewTarget = void(__fastcall*)(ue58::UObject* self, void* outVT, float deltaTime);
+FnUpdateViewTarget g_OrigUpdateViewTarget = nullptr;
+void**             g_PcmVTableSlot        = nullptr;
 
-void __fastcall Hook_DoUpdateCamera(ue58::UObject* pcm, float deltaTime) {
+void __fastcall Hook_UpdateViewTarget(ue58::UObject* pcm, void* outVT, float deltaTime) {
     g_InFlightCalls.fetch_add(1, std::memory_order_acquire);
 
     mods::CameraMod::Get().PreUpdate(pcm);
-    g_OrigDoUpdateCamera(pcm, deltaTime);
+    g_OrigUpdateViewTarget(pcm, outVT, deltaTime);
 
     // Strictly GameThread: sample telemetry, evaluate auto-rescue, and apply camera offset
     mods::TelemetryMod::Get().Tick();
@@ -51,9 +52,9 @@ bool InstallCameraHook() {
         return false;
     }
 
-    g_OrigDoUpdateCamera = reinterpret_cast<FnDoUpdateCamera>(*slot);
-    *slot                = reinterpret_cast<void*>(&Hook_DoUpdateCamera);
-    g_PcmVTableSlot      = slot;
+    g_OrigUpdateViewTarget = reinterpret_cast<FnUpdateViewTarget>(*slot);
+    *slot                  = reinterpret_cast<void*>(&Hook_UpdateViewTarget);
+    g_PcmVTableSlot        = slot;
 
     DWORD tmp = 0;
     VirtualProtect(slot, sizeof(void*), oldProtect, &tmp);
@@ -61,10 +62,10 @@ bool InstallCameraHook() {
 }
 
 void RemoveCameraHook() {
-    if (g_PcmVTableSlot && g_OrigDoUpdateCamera) {
+    if (g_PcmVTableSlot && g_OrigUpdateViewTarget) {
         DWORD oldProtect = 0;
         if (VirtualProtect(g_PcmVTableSlot, sizeof(void*), PAGE_READWRITE, &oldProtect)) {
-            *g_PcmVTableSlot = reinterpret_cast<void*>(g_OrigDoUpdateCamera);
+            *g_PcmVTableSlot = reinterpret_cast<void*>(g_OrigUpdateViewTarget);
             DWORD tmp = 0;
             VirtualProtect(g_PcmVTableSlot, sizeof(void*), oldProtect, &tmp);
         }
