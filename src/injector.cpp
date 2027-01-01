@@ -311,15 +311,18 @@ void PaintGui(HWND hwnd) {
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
         const bool dark = g_Gui.DarkMode;
-        const Color colBg    = dark ? Color(255, 0, 0, 0)       : Color(255, 255, 255, 255);
-        const Color colFg    = dark ? Color(255, 255, 255, 255) : Color(255, 0, 0, 0);
-        const Color colGreen = dark ? Color(255, 34, 197, 94)   : Color(255, 22, 163, 74);
+        // Eye-friendly soft neutral monochrome palette (no harsh #000/#FFF glare)
+        const Color colBg    = dark ? Color(255, 24, 24, 27)    : Color(255, 250, 250, 250);
+        const Color colFg    = dark ? Color(255, 228, 228, 231) : Color(255, 24, 24, 27);
+        const Color colLine  = dark ? Color(255, 63, 63, 70)    : Color(255, 212, 212, 216);
+        const Color colGreen = dark ? Color(255, 74, 222, 128)  : Color(255, 22, 163, 74);
 
         SolidBrush bgBrush(colBg);
         SolidBrush fgBrush(colFg);
         SolidBrush greenBrush(colGreen);
         Pen        fgPen(colFg, 1.5f * S);
         Pen        fgPenThick(colFg, 2.0f * S);
+        Pen        linePen(colLine, 1.2f * S);
         Pen        greenPen(colGreen, 2.0f * S);
 
         // Pure flat background
@@ -327,7 +330,6 @@ void PaintGui(HWND hwnd) {
 
         // Use UnitPixel * S so fonts always scale in exact lockstep with DPI-scaled layout
         FontFamily ff(L"Microsoft YaHei UI");
-        Font fTitle(&ff, 18.0f * S, FontStyleBold, UnitPixel);
         Font fHeading(&ff, 13.5f * S, FontStyleBold, UnitPixel);
         Font fBody(&ff, 12.5f * S, FontStyleRegular, UnitPixel);
         Font fBtn(&ff, 16.0f * S, FontStyleBold, UnitPixel);
@@ -340,12 +342,9 @@ void PaintGui(HWND hwnd) {
         const float pad = 20.0f * S;
         const float cw  = static_cast<float>(w) - pad * 2.0f;
 
-        // 1. Title
-        g.DrawString(L"APBU MOD 注入器", -1, &fTitle, PointF(pad, 14.0f * S), &fgBrush);
-
-        // 2. Process Detection Row (Green when found, monochrome when waiting)
+        // 1. Process Detection Row (starts right at top, no redundant title)
         const bool found = (g_Gui.Pid != 0);
-        const float procY = 48.0f * S;
+        const float procY = 16.0f * S;
 
         if (found) {
             g.FillRectangle(&greenBrush, pad, procY + 3.0f * S, 10.0f * S, 10.0f * S);
@@ -358,9 +357,9 @@ void PaintGui(HWND hwnd) {
                          PointF(pad + 18.0f * S, procY), &fgBrush);
         }
 
-        // 3. Compact Sharp Inject / Reload (+ Unload) Button
-        const float btnY = 78.0f * S;
-        const float btnH = 46.0f * S;
+        // 2. Compact Sharp Inject / Reload (+ Unload) Button
+        const float btnY = 46.0f * S;
+        const float btnH = 44.0f * S;
 
         if (found && g_Gui.Injected) {
             float unloadW = 86.0f * S;
@@ -404,14 +403,14 @@ void PaintGui(HWND hwnd) {
         }
 
         // Sharp horizontal divider
-        const float divY = 156.0f * S;
-        g.DrawLine(&fgPen, pad, divY, pad + cw, divY);
+        const float divY = 120.0f * S;
+        g.DrawLine(&linePen, pad, divY, pad + cw, divY);
 
-        // 4. Compact Keybind & Gamepad Diagram Section
+        // 3. Compact Keybind & Gamepad Diagram Section
         g.DrawString(L"按键与手柄说明", -1, &fHeading, PointF(pad, divY + 12.0f * S), &fgBrush);
 
         const float dpadCx = pad + 48.0f * S;
-        const float dpadCy = divY + 94.0f * S;
+        const float dpadCy = divY + 92.0f * S;
         DrawFlatDpad(g, dpadCx, dpadCy, 34.0f * S, 20.0f * S, S, colFg, colBg);
 
         RectF capRect(pad, dpadCy + 42.0f * S, 96.0f * S, 20.0f * S);
@@ -420,16 +419,16 @@ void PaintGui(HWND hwnd) {
         const float tx = pad + 116.0f * S;
 
         // Connector lines from D-Pad UP & DOWN to text rows
-        g.DrawLine(&fgPen, dpadCx + 12.0f * S, dpadCy - 23.0f * S, tx - 8.0f * S, divY + 62.0f * S);
-        g.DrawLine(&fgPen, dpadCx + 12.0f * S, dpadCy + 23.0f * S, tx - 8.0f * S, divY + 122.0f * S);
+        g.DrawLine(&linePen, dpadCx + 12.0f * S, dpadCy - 23.0f * S, tx - 8.0f * S, divY + 60.0f * S);
+        g.DrawLine(&linePen, dpadCx + 12.0f * S, dpadCy + 23.0f * S, tx - 8.0f * S, divY + 120.0f * S);
 
         // Row 1: F1 / D-Pad Up
-        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 46.0f * S), &fgBrush);
-        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 67.0f * S), &fgBrush);
+        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 44.0f * S), &fgBrush);
+        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 65.0f * S), &fgBrush);
 
         // Row 2: F6 / D-Pad Down
-        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 106.0f * S), &fgBrush);
-        g.DrawString(L"开关自动回舱 (冷却 29s)", -1, &fBody, PointF(tx, divY + 127.0f * S), &fgBrush);
+        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 104.0f * S), &fgBrush);
+        g.DrawString(L"开关自动回舱 (冷却 29s)", -1, &fBody, PointF(tx, divY + 125.0f * S), &fgBrush);
     }
 
     BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
@@ -597,7 +596,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
 
     const float initScale = GetWindowDpiScale(nullptr);
     const int kWinW = static_cast<int>(370.0f * initScale + 0.5f);
-    const int kWinH = static_cast<int>(326.0f * initScale + 0.5f);
+    const int kWinH = static_cast<int>(286.0f * initScale + 0.5f);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT wr{ 0, 0, kWinW, kWinH };
     AdjustWindowRect(&wr, style, FALSE);
