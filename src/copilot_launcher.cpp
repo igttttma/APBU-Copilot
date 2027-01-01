@@ -18,15 +18,20 @@ constexpr const wchar_t* kTargetProcess   = L"TrashJet-Win64-Shipping.exe";
 constexpr const wchar_t* kDllName         = L"APBUMod.dll";
 constexpr const wchar_t* kUnloadEventName = L"Local\\APBUMod_UnloadEvent";
 constexpr UINT_PTR       kPollTimerId     = 1;
+constexpr int            kAppIconResId    = 101;
 
 // Verified target build fingerprint (++UE5+Release-5.8-CL-58210709)
 constexpr DWORD     kExpectedPeTimestamp = 0xD8DCA62A;
 constexpr ULONGLONG kExpectedFileSize    = 170912768ULL;
 
+// ============================================================================
+// Core Process & Module Loader Helpers
+// ============================================================================
+
 bool CheckGameVersionMatches(DWORD pid) {
     if (!pid) return true;
     HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!hProc) return true; // Can't verify, don't false-alarm
+    if (!hProc) return true;
 
     wchar_t exePath[MAX_PATH * 2]{};
     DWORD pathLen = static_cast<DWORD>(std::size(exePath));
@@ -60,10 +65,6 @@ bool CheckGameVersionMatches(DWORD pid) {
     CloseHandle(hFile);
     return sizeOk && tsOk;
 }
-
-// ============================================================================
-// Core Process & Injection Helpers
-// ============================================================================
 
 DWORD FindProcessId(const wchar_t* procName) {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -113,7 +114,7 @@ std::wstring GetDllFullPath() {
 
 bool SignalUnload(DWORD pid, std::wstring* outMsg = nullptr) {
     if (!IsModuleLoaded(pid, kDllName)) {
-        if (outMsg) *outMsg = L"MOD 未注入";
+        if (outMsg) *outMsg = L"MOD 未加载";
         return true;
     }
     HANDLE hEv = OpenEventW(EVENT_MODIFY_STATE, FALSE, kUnloadEventName);
@@ -135,7 +136,7 @@ bool SignalUnload(DWORD pid, std::wstring* outMsg = nullptr) {
     return false;
 }
 
-bool InjectDll(DWORD pid, const std::wstring& dllPath, std::wstring* outMsg = nullptr) {
+bool LoadModIntoProcess(DWORD pid, const std::wstring& dllPath, std::wstring* outMsg = nullptr) {
     if (IsModuleLoaded(pid, kDllName)) {
         if (outMsg) *outMsg = L"MOD 已在运行";
         return true;
@@ -188,15 +189,15 @@ bool InjectDll(DWORD pid, const std::wstring& dllPath, std::wstring* outMsg = nu
     CloseHandle(hProc);
 
     if (exitCode == 0) {
-        if (outMsg) *outMsg = L"远程 LoadLibraryW 失败";
+        if (outMsg) *outMsg = L"加载失败";
         return false;
     }
-    if (outMsg) *outMsg = L"注入成功";
+    if (outMsg) *outMsg = L"加载成功";
     return true;
 }
 
 // ============================================================================
-// CLI Mode (--inject / --unload / --reload)
+// CLI Mode (--load / --unload / --reload)
 // ============================================================================
 
 int RunCliMode(int argc, wchar_t** argv) {
@@ -224,14 +225,14 @@ int RunCliMode(int argc, wchar_t** argv) {
     } else if (mode == L"--reload") {
         if (SignalUnload(pid, &msg)) {
             Sleep(150);
-            rc = InjectDll(pid, dllPath, &msg) ? 0 : 1;
+            rc = LoadModIntoProcess(pid, dllPath, &msg) ? 0 : 1;
             wprintf(L"[%c] %s\n", rc == 0 ? L'+' : L'!', msg.c_str());
         } else {
             wprintf(L"[!] %s\n", msg.c_str());
             rc = 1;
         }
     } else {
-        rc = InjectDll(pid, dllPath, &msg) ? 0 : 1;
+        rc = LoadModIntoProcess(pid, dllPath, &msg) ? 0 : 1;
         wprintf(L"[%c] %s\n", rc == 0 ? L'+' : L'!', msg.c_str());
     }
 
@@ -256,16 +257,16 @@ bool IsSystemDarkTheme() {
 }
 
 struct GuiState {
-    bool         DarkMode        = true;
-    bool         LangZh          = true; // Default Chinese; toggleable via top-right slide switch
-    DWORD        Pid             = 0;
-    bool         Injected        = false;
-    bool         VersionMismatch = false;
-    bool         HoverMain       = false;
-    bool         HoverUnload     = false;
-    bool         HoverLang       = false;
-    bool         PressMain       = false;
-    bool         PressUnload     = false;
+    bool  DarkMode        = true;
+    bool  LangZh          = true; // Default Chinese; toggleable via top-right slide switch
+    DWORD Pid             = 0;
+    bool  Loaded          = false;
+    bool  VersionMismatch = false;
+    bool  HoverMain       = false;
+    bool  HoverUnload     = false;
+    bool  HoverLang       = false;
+    bool  PressMain       = false;
+    bool  PressUnload     = false;
 
     RECT RectMainBtn{};
     RECT RectUnloadBtn{};
@@ -274,7 +275,7 @@ struct GuiState {
 
 GuiState g_Gui;
 
-// Sharp flat vector D-Pad (no rounded corners, pure black/white, DPI-scaled)
+// Sharp flat vector D-Pad (no rounded corners, pure monochrome, DPI-scaled)
 void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float armThick,
                   float S, Gdiplus::Color fg, Gdiplus::Color bg) {
     using namespace Gdiplus;
@@ -296,7 +297,7 @@ void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float 
     float inset = 2.0f * S;
     g.FillRectangle(&bgBrush, cx - halfT + inset, cy - halfT + inset, armThick - inset * 2.0f, armThick - inset * 2.0f);
 
-    // UP arrow (inverted bg on fg)
+    // UP arrow
     PointF upTri[3] = {
         { cx,             cy - armLen + 6.0f * S },
         { cx - 5.5f * S,  cy - armLen + 14.5f * S },
@@ -304,7 +305,7 @@ void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float 
     };
     g.FillPolygon(&bgBrush, upTri, 3);
 
-    // DOWN arrow (inverted bg on fg)
+    // DOWN arrow
     PointF dnTri[3] = {
         { cx,             cy + armLen - 6.0f * S },
         { cx - 5.5f * S,  cy + armLen - 14.5f * S },
@@ -312,7 +313,7 @@ void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float 
     };
     g.FillPolygon(&bgBrush, dnTri, 3);
 
-    // RIGHT arrow (inverted bg on fg)
+    // RIGHT arrow
     PointF rtTri[3] = {
         { cx + armLen - 6.0f * S,  cy },
         { cx + armLen - 14.5f * S, cy - 5.5f * S },
@@ -365,7 +366,6 @@ void PaintGui(HWND hwnd) {
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
         const bool dark = g_Gui.DarkMode;
-        // Eye-friendly soft neutral monochrome palette (no harsh #000/#FFF glare)
         const Color colBg    = dark ? Color(255, 24, 24, 27)    : Color(255, 250, 250, 250);
         const Color colFg    = dark ? Color(255, 228, 228, 231) : Color(255, 24, 24, 27);
         const Color colLine  = dark ? Color(255, 63, 63, 70)    : Color(255, 212, 212, 216);
@@ -381,10 +381,8 @@ void PaintGui(HWND hwnd) {
         Pen        linePen(colLine, 1.2f * S);
         Pen        greenPen(colGreen, 2.0f * S);
 
-        // Pure flat background
         g.FillRectangle(&bgBrush, 0, 0, w, h);
 
-        // Use UnitPixel * S so fonts always scale in exact lockstep with DPI-scaled layout
         FontFamily ff(L"Microsoft YaHei UI");
         Font fHeading(&ff, 13.5f * S, FontStyleBold, UnitPixel);
         Font fBody(&ff, 12.5f * S, FontStyleRegular, UnitPixel);
@@ -407,8 +405,8 @@ void PaintGui(HWND hwnd) {
         if (found) {
             g.FillRectangle(&greenBrush, pad, procY + 3.0f * S, 10.0f * S, 10.0f * S);
             std::wstring pTxt = (zh ? L"游戏运行中  PID " : L"Game Running  PID ") + std::to_wstring(g_Gui.Pid) +
-                                (g_Gui.Injected ? (zh ? L"  [已注入]" : L"  [Loaded]")
-                                                : (zh ? L"  [未注入]" : L"  [Ready]"));
+                                (g_Gui.Loaded ? (zh ? L"  [已加载]" : L"  [Active]")
+                                              : (zh ? L"  [就绪]" : L"  [Ready]"));
             g.DrawString(pTxt.c_str(), -1, &fHeading, PointF(pad + 18.0f * S, procY), &greenBrush);
         } else {
             g.DrawRectangle(&fgPenThick, pad, procY + 3.0f * S, 10.0f * S, 10.0f * S);
@@ -445,11 +443,11 @@ void PaintGui(HWND hwnd) {
                          -1, &fNote, PointF(pad, procY + 22.0f * S), &warnBrush);
         }
 
-        // 2. Compact Sharp Inject / Reload (+ Unload) Button
+        // 2. Compact Sharp Launch / Reload (+ Unload) Button
         const float btnY = 44.0f * S + warnOff;
         const float btnH = 44.0f * S;
 
-        if (found && g_Gui.Injected) {
+        if (found && g_Gui.Loaded) {
             float unloadW = 86.0f * S;
             float gap     = 10.0f * S;
             float mainW   = cw - unloadW - gap;
@@ -462,12 +460,12 @@ void PaintGui(HWND hwnd) {
             bool invMain = g_Gui.HoverMain || g_Gui.PressMain;
             g.FillRectangle(invMain ? &fgBrush : &bgBrush, rMain);
             g.DrawRectangle(&fgPenThick, rMain);
-            g.DrawString(zh ? L"重新注入" : L"Reload MOD", -1, &fBtn, rMain, &sfCenter, invMain ? &bgBrush : &fgBrush);
+            g.DrawString(zh ? L"重新加载" : L"Reload", -1, &fBtn, rMain, &sfCenter, invMain ? &bgBrush : &fgBrush);
 
             bool invUnl = g_Gui.HoverUnload || g_Gui.PressUnload;
             g.FillRectangle(invUnl ? &fgBrush : &bgBrush, rUnl);
             g.DrawRectangle(&fgPenThick, rUnl);
-            g.DrawString(zh ? L"卸载" : L"Unload", -1, &fBtnSm, rUnl, &sfCenter, invUnl ? &bgBrush : &fgBrush);
+            g.DrawString(zh ? L"关闭" : L"Unload", -1, &fBtnSm, rUnl, &sfCenter, invUnl ? &bgBrush : &fgBrush);
         } else {
             RectF rMain(pad, btnY, cw, btnH);
             g_Gui.RectMainBtn   = { (LONG)rMain.X, (LONG)rMain.Y, (LONG)(rMain.X + rMain.Width), (LONG)(rMain.Y + rMain.Height) };
@@ -477,7 +475,7 @@ void PaintGui(HWND hwnd) {
                 bool inv = g_Gui.HoverMain || g_Gui.PressMain;
                 g.FillRectangle(inv ? &fgBrush : &greenBrush, rMain);
                 g.DrawRectangle(inv ? &fgPenThick : &greenPen, rMain);
-                g.DrawString(zh ? L"注入 MOD" : L"Inject MOD", -1, &fBtn, rMain, &sfCenter, &bgBrush);
+                g.DrawString(zh ? L"启动 Copilot" : L"Launch Copilot", -1, &fBtn, rMain, &sfCenter, &bgBrush);
             } else {
                 g.DrawRectangle(&fgPen, rMain);
                 g.DrawString(zh ? L"请先启动游戏" : L"Launch Game First", -1, &fBtn, rMain, &sfCenter, &fgBrush);
@@ -534,17 +532,17 @@ void ApplyTitleBarTheme(HWND hwnd, bool dark) {
 
 void RefreshState(HWND hwnd) {
     DWORD pid  = FindProcessId(kTargetProcess);
-    bool  inj  = pid ? IsModuleLoaded(pid, kDllName) : false;
+    bool  ld   = pid ? IsModuleLoaded(pid, kDllName) : false;
     bool  dark = IsSystemDarkTheme();
     if (dark != g_Gui.DarkMode) {
         g_Gui.DarkMode = dark;
         ApplyTitleBarTheme(hwnd, dark);
         InvalidateRect(hwnd, nullptr, FALSE);
     }
-    if (pid != g_Gui.Pid || inj != g_Gui.Injected) {
+    if (pid != g_Gui.Pid || ld != g_Gui.Loaded) {
         bool mismatch = pid ? !CheckGameVersionMatches(pid) : false;
         g_Gui.Pid             = pid;
-        g_Gui.Injected        = inj;
+        g_Gui.Loaded          = ld;
         g_Gui.VersionMismatch = mismatch;
         InvalidateRect(hwnd, nullptr, FALSE);
     }
@@ -581,7 +579,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_MOUSEMOVE: {
         POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
         bool hm = (g_Gui.Pid != 0) && PtInRect(&g_Gui.RectMainBtn, pt);
-        bool hu = (g_Gui.Pid != 0 && g_Gui.Injected) && PtInRect(&g_Gui.RectUnloadBtn, pt);
+        bool hu = (g_Gui.Pid != 0 && g_Gui.Loaded) && PtInRect(&g_Gui.RectUnloadBtn, pt);
         bool hl = PtInRect(&g_Gui.RectLangSwitch, pt) != 0;
         if (hm != g_Gui.HoverMain || hu != g_Gui.HoverUnload || hl != g_Gui.HoverLang) {
             g_Gui.HoverMain   = hm;
@@ -597,14 +595,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
         if (PtInRect(&g_Gui.RectLangSwitch, pt)) {
             g_Gui.LangZh = !g_Gui.LangZh;
-            SetWindowTextW(hwnd, g_Gui.LangZh ? L"APBU MOD 注入器" : L"APBU MOD Injector");
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
         if (g_Gui.Pid != 0 && PtInRect(&g_Gui.RectMainBtn, pt)) {
             g_Gui.PressMain = true;
             InvalidateRect(hwnd, nullptr, FALSE);
-        } else if (g_Gui.Pid != 0 && g_Gui.Injected && PtInRect(&g_Gui.RectUnloadBtn, pt)) {
+        } else if (g_Gui.Pid != 0 && g_Gui.Loaded && PtInRect(&g_Gui.RectUnloadBtn, pt)) {
             g_Gui.PressUnload = true;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
@@ -618,13 +615,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         g_Gui.PressMain = g_Gui.PressUnload = false;
 
         if (doMain && g_Gui.Pid != 0) {
-            if (g_Gui.Injected) {
+            if (g_Gui.Loaded) {
                 if (SignalUnload(g_Gui.Pid)) {
                     Sleep(150);
-                    InjectDll(g_Gui.Pid, GetDllFullPath());
+                    LoadModIntoProcess(g_Gui.Pid, GetDllFullPath());
                 }
             } else {
-                InjectDll(g_Gui.Pid, GetDllFullPath());
+                LoadModIntoProcess(g_Gui.Pid, GetDllFullPath());
             }
             RefreshState(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -665,7 +662,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     }
     if (argv) LocalFree(argv);
 
-    // Enable Per-Monitor V2 DPI awareness (fallback to system DPI aware)
     using FnSetDpiCtx = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
     if (auto fnDpi = reinterpret_cast<FnSetDpiCtx>(
             GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext"))) {
@@ -679,12 +675,19 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     ULONG_PTR gdipToken = 0;
     Gdiplus::GdiplusStartup(&gdipToken, &gdipIn, nullptr);
 
+    HICON hAppIcon = LoadIconW(hInst, MAKEINTRESOURCEW(kAppIconResId));
+    HICON hAppIconSm = static_cast<HICON>(LoadImageW(
+        hInst, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(wc);
     wc.lpfnWndProc   = WndProc;
     wc.hInstance     = hInst;
+    wc.hIcon         = hAppIcon;
+    wc.hIconSm       = hAppIconSm ? hAppIconSm : hAppIcon;
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = L"APBUModInjectorWindow";
+    wc.lpszClassName = L"APBUCopilotLauncherWindow";
     RegisterClassExW(&wc);
 
     const float initScale = GetWindowDpiScale(nullptr);
@@ -700,7 +703,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     int wh = wr.bottom - wr.top;
 
     HWND hwnd = CreateWindowExW(
-        0, wc.lpszClassName, L"APBU MOD 注入器", style,
+        0, wc.lpszClassName, L"APBU Copilot", style,
         (sw - ww) / 2, (sh - wh) / 2, ww, wh,
         nullptr, nullptr, hInst, nullptr);
 

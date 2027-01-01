@@ -52,9 +52,10 @@ target_compile_definitions(APBUMod PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(APBUMod PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(APBUMod PRIVATE d3d12 dxgi)
 
-add_executable(Injector WIN32
-    src/injector.cpp
+add_executable(APBUCopilot WIN32
+    src/copilot_launcher.cpp
+    src/copilot.rc
 )
-target_compile_definitions(Injector PRIVATE WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-target_compile_options(Injector PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
-target_link_libraries(Injector PRIVATE gdiplus dwmapi)
+target_compile_definitions(APBUCopilot PRIVATE WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_compile_options(APBUCopilot PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_link_libraries(APBUCopilot PRIVATE gdiplus dwmapi)
