@@ -436,12 +436,12 @@ void PaintGui(HWND hwnd) {
             g.DrawString(L"EN", -1, &fNote, rRight, &sfCenter, zh ? &fgBrush : &bgBrush);
         }
 
-        // Optional version mismatch warning (only shown if game exe updated/differs)
+        // Optional version notice (only shown if game exe updated/differs)
         float warnOff = 0.0f;
         if (found && g_Gui.VersionMismatch) {
             warnOff = 20.0f * S;
-            g.DrawString(zh ? L"警告：游戏版本不匹配，MOD 可能不可用"
-                            : L"Warning: Game version mismatch, MOD may not work",
+            g.DrawString(zh ? L"提示：检测到游戏更新，MOD 可能不可用"
+                            : L"Notice: Game update detected, MOD may not work",
                          -1, &fNote, PointF(pad, procY + 22.0f * S), &warnBrush);
         }
 
