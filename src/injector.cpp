@@ -429,7 +429,7 @@ void PaintGui(HWND hwnd) {
 
         // Row 2: F6 / D-Pad Down
         g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 96.0f * S), &fgBrush);
-        g.DrawString(L"开关自动回舱", -1, &fBody, PointF(tx, divY + 117.0f * S), &fgBrush);
+        g.DrawString(L"开关自动救援（若掉出舱外，会被自动拉回）", -1, &fBody, PointF(tx, divY + 117.0f * S), &fgBrush);
 
         // Full-width single-line cooldown note at bottom
         g.DrawString(L"由于游戏机制限制，单次拉回后有30s冷却时间，过后自动救援可继续生效",
