@@ -9,8 +9,21 @@ set(MINHOOK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minhook")
 
 add_library(APBUMod SHARED
     src/mod_main.cpp
-    src/dx12_overlay.cpp
-    src/mfd_ui.cpp
+
+    # Core infrastructure
+    src/core/log.cpp
+    src/core/config.cpp
+
+    # Modular feature mods
+    src/mods/camera_mod.cpp
+    src/mods/telemetry_mod.cpp
+    src/mods/rescue_mod.cpp
+    src/mods/input_manager.cpp
+
+    # Unified DX12 + ImGui overlay system
+    src/overlay/dx12_overlay.cpp
+    src/overlay/overlay_manager.cpp
+    src/overlay/hud_widgets.cpp
 
     # Dear ImGui core + DX12/Win32 backends
     ${IMGUI_DIR}/imgui.cpp
@@ -37,7 +50,9 @@ target_compile_definitions(APBUMod PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(APBUMod PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(APBUMod PRIVATE d3d12 dxgi)
 
-add_executable(Injector
+add_executable(Injector WIN32
     src/injector.cpp
 )
-target_compile_definitions(Injector PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_definitions(Injector PRIVATE WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_compile_options(Injector PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_link_libraries(Injector PRIVATE gdiplus dwmapi)
