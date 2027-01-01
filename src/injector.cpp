@@ -268,7 +268,7 @@ void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float 
 }
 
 float GetWindowDpiScale(HWND hwnd) {
-    UINT dpi = 96;
+    UINT dpi = 0;
     if (hwnd) {
         using FnGetDpiForWindow = UINT(WINAPI*)(HWND);
         static auto fn = reinterpret_cast<FnGetDpiForWindow>(
@@ -276,11 +276,17 @@ float GetWindowDpiScale(HWND hwnd) {
         if (fn) dpi = fn(hwnd);
     }
     if (dpi == 0) {
+        using FnGetDpiForSystem = UINT(WINAPI*)();
+        static auto fnSys = reinterpret_cast<FnGetDpiForSystem>(
+            GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForSystem"));
+        if (fnSys) dpi = fnSys();
+    }
+    if (dpi == 0) {
         HDC hdc = GetDC(nullptr);
         dpi = static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX));
         ReleaseDC(nullptr, hdc);
     }
-    return static_cast<float>(dpi) / 96.0f;
+    return (dpi > 0) ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
 }
 
 void PaintGui(HWND hwnd) {
@@ -348,7 +354,7 @@ void PaintGui(HWND hwnd) {
             g.DrawString(pTxt.c_str(), -1, &fHeading, PointF(pad + 22.0f * S, procY), &greenBrush);
         } else {
             g.DrawRectangle(&fgPenThick, pad, procY + 4.0f * S, 12.0f * S, 12.0f * S);
-            g.DrawString(L"等待游戏启动 (TrashJet-Win64-Shipping.exe)", -1, &fHeading,
+            g.DrawString(L"等待游戏启动...", -1, &fHeading,
                          PointF(pad + 22.0f * S, procY), &fgBrush);
         }
 
