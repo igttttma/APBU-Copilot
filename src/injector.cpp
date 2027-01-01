@@ -5,7 +5,6 @@
 #include <gdiplus.h>
 #include <shellapi.h>
 
-#include <algorithm>
 #include <cstdio>
 #include <cwchar>
 #include <string>
@@ -72,7 +71,7 @@ std::wstring GetDllFullPath() {
 
 bool SignalUnload(DWORD pid, std::wstring* outMsg = nullptr) {
     if (!IsModuleLoaded(pid, kDllName)) {
-        if (outMsg) *outMsg = L"MOD 当前未注入";
+        if (outMsg) *outMsg = L"MOD 未注入";
         return true;
     }
     HANDLE hEv = OpenEventW(EVENT_MODIFY_STATE, FALSE, kUnloadEventName);
@@ -85,7 +84,7 @@ bool SignalUnload(DWORD pid, std::wstring* outMsg = nullptr) {
 
     for (int i = 0; i < 60; ++i) {
         if (!IsModuleLoaded(pid, kDllName)) {
-            if (outMsg) *outMsg = L"已安全卸载 APBUMod.dll";
+            if (outMsg) *outMsg = L"已安全卸载";
             return true;
         }
         Sleep(50);
@@ -96,11 +95,11 @@ bool SignalUnload(DWORD pid, std::wstring* outMsg = nullptr) {
 
 bool InjectDll(DWORD pid, const std::wstring& dllPath, std::wstring* outMsg = nullptr) {
     if (IsModuleLoaded(pid, kDllName)) {
-        if (outMsg) *outMsg = L"MOD 已在运行中";
+        if (outMsg) *outMsg = L"MOD 已在运行";
         return true;
     }
     if (GetFileAttributesW(dllPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        if (outMsg) *outMsg = L"未找到 APBUMod.dll（需与注入器同目录）";
+        if (outMsg) *outMsg = L"未找到 APBUMod.dll";
         return false;
     }
 
@@ -150,12 +149,12 @@ bool InjectDll(DWORD pid, const std::wstring& dllPath, std::wstring* outMsg = nu
         if (outMsg) *outMsg = L"远程 LoadLibraryW 失败";
         return false;
     }
-    if (outMsg) *outMsg = L"注入成功！切回游戏即可使用";
+    if (outMsg) *outMsg = L"注入成功";
     return true;
 }
 
 // ============================================================================
-// CLI Mode (for automated --inject / --unload / --reload)
+// CLI Mode (--inject / --unload / --reload)
 // ============================================================================
 
 int RunCliMode(int argc, wchar_t** argv) {
@@ -199,18 +198,30 @@ int RunCliMode(int argc, wchar_t** argv) {
 }
 
 // ============================================================================
-// Modern Dark-Theme Win32 + GDI+ GUI
+// Minimalist Flat Monochrome GUI (Black / White by OS Theme + Green Detected)
 // ============================================================================
 
+bool IsSystemDarkTheme() {
+    DWORD val = 0;
+    DWORD sz  = sizeof(val);
+    if (RegGetValueW(HKEY_CURRENT_USER,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"AppsUseLightTheme",
+                     RRF_RT_REG_DWORD, nullptr, &val, &sz) == ERROR_SUCCESS) {
+        return val == 0;
+    }
+    return true;
+}
+
 struct GuiState {
+    bool         DarkMode    = true;
     DWORD        Pid         = 0;
     bool         Injected    = false;
     bool         HoverMain   = false;
     bool         HoverUnload = false;
     bool         PressMain   = false;
     bool         PressUnload = false;
-    std::wstring StatusText  = L"就绪";
-    bool         StatusError = false;
+    std::wstring StatusText;
 
     RECT RectMainBtn{};
     RECT RectUnloadBtn{};
@@ -218,81 +229,41 @@ struct GuiState {
 
 GuiState g_Gui;
 
-void AddRoundedRect(Gdiplus::GraphicsPath& path, Gdiplus::RectF r, float radius) {
-    float d = radius * 2.0f;
-    path.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
-    path.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
-    path.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0.0f, 90.0f);
-    path.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
-    path.CloseFigure();
-}
-
-void FillRoundRect(Gdiplus::Graphics& g, Gdiplus::RectF r, float radius, Gdiplus::Color fill) {
-    Gdiplus::GraphicsPath p;
-    AddRoundedRect(p, r, radius);
-    Gdiplus::SolidBrush b(fill);
-    g.FillPath(&b, &p);
-}
-
-void DrawRoundRect(Gdiplus::Graphics& g, Gdiplus::RectF r, float radius, Gdiplus::Color stroke, float width = 1.2f) {
-    Gdiplus::GraphicsPath p;
-    AddRoundedRect(p, r, radius);
-    Gdiplus::Pen pen(stroke, width);
-    g.DrawPath(&pen, &p);
-}
-
-void DrawGamepadDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float armThick) {
+// Sharp flat vector D-Pad (no rounded corners, pure black/white)
+void DrawFlatDpad(Gdiplus::Graphics& g, float cx, float cy, float armLen, float armThick,
+                  Gdiplus::Color fg, Gdiplus::Color bg) {
     using namespace Gdiplus;
 
-    // Subtle circular gamepad D-pad housing
-    float baseR = armLen + 14.0f;
-    SolidBrush housingBrush(Color(255, 18, 25, 38));
-    Pen housingPen(Color(160, 72, 96, 130), 1.5f);
-    g.FillEllipse(&housingBrush, cx - baseR, cy - baseR, baseR * 2.0f, baseR * 2.0f);
-    g.DrawEllipse(&housingPen,   cx - baseR, cy - baseR, baseR * 2.0f, baseR * 2.0f);
+    const float halfT = armThick * 0.5f;
+    SolidBrush fgBrush(fg);
+    SolidBrush bgBrush(bg);
+    Pen        fgPen(fg, 2.0f);
 
-    float halfT = armThick * 0.5f;
+    // Horizontal bar (outline only, inactive)
+    g.DrawRectangle(&fgPen, cx - armLen, cy - halfT, armLen * 2.0f, armThick);
 
-    // Center pivot
-    SolidBrush midBrush(Color(255, 34, 45, 64));
-    g.FillRectangle(&midBrush, cx - halfT, cy - halfT, armThick, armThick);
+    // Vertical bar (filled solid fg -> UP & DOWN active)
+    g.FillRectangle(&fgBrush, cx - halfT, cy - armLen, armThick, armLen * 2.0f);
+    g.DrawRectangle(&fgPen,   cx - halfT, cy - armLen, armThick, armLen * 2.0f);
 
-    // Left arm (inactive)
-    RectF rLeft(cx - armLen, cy - halfT, armLen - halfT + 2.0f, armThick);
-    FillRoundRect(g, rLeft, 5.0f, Color(255, 32, 42, 60));
-    DrawRoundRect(g, rLeft, 5.0f, Color(140, 75, 95, 125), 1.0f);
+    // Center cutout square
+    g.FillRectangle(&bgBrush, cx - halfT + 2.0f, cy - halfT + 2.0f, armThick - 4.0f, armThick - 4.0f);
 
-    // Right arm (inactive)
-    RectF rRight(cx + halfT - 2.0f, cy - halfT, armLen - halfT + 2.0f, armThick);
-    FillRoundRect(g, rRight, 5.0f, Color(255, 32, 42, 60));
-    DrawRoundRect(g, rRight, 5.0f, Color(140, 75, 95, 125), 1.0f);
-
-    // UP arm (highlighted CYAN -> F1 Camera)
-    RectF rUp(cx - halfT, cy - armLen, armThick, armLen - halfT + 2.0f);
-    FillRoundRect(g, rUp, 5.0f, Color(255, 14, 116, 165));
-    DrawRoundRect(g, rUp, 5.0f, Color(255, 56, 189, 248), 1.8f);
+    // UP arrow (inverted bg on fg)
     PointF upTri[3] = {
-        { cx,         cy - armLen + 7.0f },
-        { cx - 6.5f,  cy - armLen + 17.0f },
-        { cx + 6.5f,  cy - armLen + 17.0f }
+        { cx,        cy - armLen + 7.0f },
+        { cx - 6.5f, cy - armLen + 17.0f },
+        { cx + 6.5f, cy - armLen + 17.0f }
     };
-    SolidBrush whiteBrush(Color(255, 245, 250, 255));
-    g.FillPolygon(&whiteBrush, upTri, 3);
+    g.FillPolygon(&bgBrush, upTri, 3);
 
-    // DOWN arm (highlighted GREEN -> F6 Auto-Rescue)
-    RectF rDown(cx - halfT, cy + halfT - 2.0f, armThick, armLen - halfT + 2.0f);
-    FillRoundRect(g, rDown, 5.0f, Color(255, 16, 118, 72));
-    DrawRoundRect(g, rDown, 5.0f, Color(255, 74, 222, 128), 1.8f);
+    // DOWN arrow (inverted bg on fg)
     PointF dnTri[3] = {
-        { cx,         cy + armLen - 7.0f },
-        { cx - 6.5f,  cy + armLen - 17.0f },
-        { cx + 6.5f,  cy + armLen - 17.0f }
+        { cx,        cy + armLen - 7.0f },
+        { cx - 6.5f, cy + armLen - 17.0f },
+        { cx + 6.5f, cy + armLen - 17.0f }
     };
-    g.FillPolygon(&whiteBrush, dnTri, 3);
-
-    // Subtle center dimple
-    SolidBrush dimple(Color(255, 20, 28, 42));
-    g.FillEllipse(&dimple, cx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
+    g.FillPolygon(&bgBrush, dnTri, 3);
 }
 
 void PaintGui(HWND hwnd) {
@@ -306,7 +277,6 @@ void PaintGui(HWND hwnd) {
     int w = rc.right - rc.left;
     int h = rc.bottom - rc.top;
 
-    // Double-buffered offscreen bitmap for zero flicker
     HDC memDC = CreateCompatibleDC(hdc);
     HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h);
     HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
@@ -316,169 +286,125 @@ void PaintGui(HWND hwnd) {
         g.SetSmoothingMode(SmoothingModeHighQuality);
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-        // Background
-        LinearGradientBrush bgBrush(Point(0, 0), Point(0, h),
-                                    Color(255, 13, 18, 28), Color(255, 9, 13, 21));
+        const bool dark = g_Gui.DarkMode;
+        const Color colBg    = dark ? Color(255, 0, 0, 0)       : Color(255, 255, 255, 255);
+        const Color colFg    = dark ? Color(255, 255, 255, 255) : Color(255, 0, 0, 0);
+        const Color colGreen = dark ? Color(255, 34, 197, 94)   : Color(255, 22, 163, 74);
+
+        SolidBrush bgBrush(colBg);
+        SolidBrush fgBrush(colFg);
+        SolidBrush greenBrush(colGreen);
+        Pen        fgPen(colFg, 1.5f);
+        Pen        fgPenThick(colFg, 2.0f);
+        Pen        greenPen(colGreen, 2.0f);
+
+        // Pure flat background
         g.FillRectangle(&bgBrush, 0, 0, w, h);
 
         FontFamily ff(L"Microsoft YaHei UI");
         Font fTitle(&ff, 18.0f, FontStyleBold, UnitPoint);
-        Font fSub(&ff, 9.0f, FontStyleRegular, UnitPoint);
-        Font fCardTitle(&ff, 10.5f, FontStyleBold, UnitPoint);
-        Font fBody(&ff, 9.5f, FontStyleRegular, UnitPoint);
+        Font fHeading(&ff, 12.0f, FontStyleBold, UnitPoint);
+        Font fBody(&ff, 11.0f, FontStyleRegular, UnitPoint);
         Font fBtn(&ff, 15.0f, FontStyleBold, UnitPoint);
-        Font fBtnSm(&ff, 11.5f, FontStyleBold, UnitPoint);
-        Font fBadge(&ff, 9.0f, FontStyleBold, UnitPoint);
+        Font fBtnSm(&ff, 12.0f, FontStyleBold, UnitPoint);
 
-        SolidBrush textPrimary(Color(255, 240, 246, 255));
-        SolidBrush textMuted(Color(255, 148, 163, 184));
-        SolidBrush textCyan(Color(255, 56, 189, 248));
-        SolidBrush textGreen(Color(255, 74, 222, 128));
-        SolidBrush textAmber(Color(255, 251, 191, 36));
-        SolidBrush textRed(Color(255, 248, 113, 113));
-
-        const float pad = 24.0f;
-        const float cw  = static_cast<float>(w) - pad * 2.0f;
-
-        // 1. Header
-        g.DrawString(L"APBU MOD 注入器", -1, &fTitle, PointF(pad, 18.0f), &textPrimary);
-        g.DrawString(L"All Passengers Buckle Up · 视角 / MFD 仪表 / 自动回舱", -1, &fSub, PointF(pad, 48.0f), &textMuted);
-
-        // 2. Game Process Detection Card
-        RectF procCard(pad, 78.0f, cw, 62.0f);
-        bool found = (g_Gui.Pid != 0);
-        FillRoundRect(g, procCard, 10.0f, found ? Color(255, 14, 32, 26) : Color(255, 22, 28, 40));
-        DrawRoundRect(g, procCard, 10.0f, found ? Color(220, 34, 197, 94) : Color(140, 100, 116, 139), 1.4f);
-
-        // Status Dot
-        float dotX = procCard.X + 18.0f;
-        float dotY = procCard.Y + procCard.Height * 0.5f;
-        if (found) {
-            SolidBrush glow(Color(65, 34, 197, 94));
-            g.FillEllipse(&glow, dotX - 10.0f, dotY - 10.0f, 20.0f, 20.0f);
-            SolidBrush dot(Color(255, 34, 197, 94));
-            g.FillEllipse(&dot, dotX - 5.5f, dotY - 5.5f, 11.0f, 11.0f);
-
-            std::wstring pTxt = L"已检测到游戏进程  PID " + std::to_wstring(g_Gui.Pid);
-            g.DrawString(pTxt.c_str(), -1, &fCardTitle, PointF(dotX + 18.0f, procCard.Y + 12.0f), &textGreen);
-            g.DrawString(kTargetProcess, -1, &fSub, PointF(dotX + 18.0f, procCard.Y + 35.0f), &textMuted);
-        } else {
-            SolidBrush dot(Color(255, 245, 158, 11));
-            g.FillEllipse(&dot, dotX - 5.5f, dotY - 5.5f, 11.0f, 11.0f);
-
-            g.DrawString(L"等待游戏启动...", -1, &fCardTitle, PointF(dotX + 18.0f, procCard.Y + 12.0f), &textAmber);
-            g.DrawString(kTargetProcess, -1, &fSub, PointF(dotX + 18.0f, procCard.Y + 35.0f), &textMuted);
-        }
-
-        // Right-side status badge
-        if (found) {
-            RectF badge(procCard.X + procCard.Width - 78.0f, procCard.Y + 18.0f, 64.0f, 26.0f);
-            FillRoundRect(g, badge, 6.0f, g_Gui.Injected ? Color(255, 16, 110, 68) : Color(255, 55, 42, 18));
-            DrawRoundRect(g, badge, 6.0f, g_Gui.Injected ? Color(255, 74, 222, 128) : Color(255, 251, 191, 36), 1.0f);
-            StringFormat sfCenter;
-            sfCenter.SetAlignment(StringAlignmentCenter);
-            sfCenter.SetLineAlignment(StringAlignmentCenter);
-            g.DrawString(g_Gui.Injected ? L"已注入" : L"未注入", -1, &fBadge, badge, &sfCenter,
-                         g_Gui.Injected ? &textGreen : &textAmber);
-        }
-
-        // 3. Big Prominent Inject / Reload (+ Unload) Button
-        float btnY = 156.0f;
-        float btnH = 66.0f;
         StringFormat sfCenter;
         sfCenter.SetAlignment(StringAlignmentCenter);
         sfCenter.SetLineAlignment(StringAlignmentCenter);
 
+        const float pad = 28.0f;
+        const float cw  = static_cast<float>(w) - pad * 2.0f;
+
+        // 1. Title
+        g.DrawString(L"APBU MOD 注入器", -1, &fTitle, PointF(pad, 22.0f), &fgBrush);
+
+        // 2. Process Detection Row (Green when found, monochrome when waiting)
+        const bool found = (g_Gui.Pid != 0);
+        const float procY = 74.0f;
+
+        if (found) {
+            g.FillRectangle(&greenBrush, pad, procY + 4.0f, 12.0f, 12.0f);
+            std::wstring pTxt = L"游戏运行中  PID " + std::to_wstring(g_Gui.Pid) +
+                                (g_Gui.Injected ? L"  [已注入]" : L"  [未注入]");
+            g.DrawString(pTxt.c_str(), -1, &fHeading, PointF(pad + 22.0f, procY), &greenBrush);
+        } else {
+            g.DrawRectangle(&fgPenThick, pad, procY + 4.0f, 12.0f, 12.0f);
+            g.DrawString(L"等待游戏启动 (TrashJet-Win64-Shipping.exe)", -1, &fHeading,
+                         PointF(pad + 22.0f, procY), &fgBrush);
+        }
+
+        // 3. Big Sharp Inject / Reload (+ Unload) Button
+        const float btnY = 118.0f;
+        const float btnH = 64.0f;
+
         if (found && g_Gui.Injected) {
-            float unloadW = 112.0f;
+            float unloadW = 108.0f;
             float gap     = 12.0f;
             float mainW   = cw - unloadW - gap;
 
             RectF rMain(pad, btnY, mainW, btnH);
             RectF rUnl(pad + mainW + gap, btnY, unloadW, btnH);
-
             g_Gui.RectMainBtn   = { (LONG)rMain.X, (LONG)rMain.Y, (LONG)(rMain.X + rMain.Width), (LONG)(rMain.Y + rMain.Height) };
             g_Gui.RectUnloadBtn = { (LONG)rUnl.X,  (LONG)rUnl.Y,  (LONG)(rUnl.X + rUnl.Width),   (LONG)(rUnl.Y + rUnl.Height) };
 
-            Color mainFill = g_Gui.PressMain ? Color(255, 12, 95, 145)
-                           : (g_Gui.HoverMain ? Color(255, 22, 142, 205) : Color(255, 14, 116, 175));
-            FillRoundRect(g, rMain, 12.0f, mainFill);
-            DrawRoundRect(g, rMain, 12.0f, Color(255, 56, 189, 248), 1.6f);
-            g.DrawString(L"重新加载  MOD", -1, &fBtn, rMain, &sfCenter, &textPrimary);
+            bool invMain = g_Gui.HoverMain || g_Gui.PressMain;
+            g.FillRectangle(invMain ? &fgBrush : &bgBrush, rMain);
+            g.DrawRectangle(&fgPenThick, rMain);
+            g.DrawString(L"重新注入", -1, &fBtn, rMain, &sfCenter, invMain ? &bgBrush : &fgBrush);
 
-            Color unlFill = g_Gui.PressUnload ? Color(255, 110, 26, 30)
-                          : (g_Gui.HoverUnload ? Color(255, 165, 38, 44) : Color(255, 130, 30, 36));
-            FillRoundRect(g, rUnl, 12.0f, unlFill);
-            DrawRoundRect(g, rUnl, 12.0f, Color(255, 248, 113, 113), 1.4f);
-            g.DrawString(L"卸 载", -1, &fBtnSm, rUnl, &sfCenter, &textPrimary);
+            bool invUnl = g_Gui.HoverUnload || g_Gui.PressUnload;
+            g.FillRectangle(invUnl ? &fgBrush : &bgBrush, rUnl);
+            g.DrawRectangle(&fgPenThick, rUnl);
+            g.DrawString(L"卸载", -1, &fBtnSm, rUnl, &sfCenter, invUnl ? &bgBrush : &fgBrush);
         } else {
             RectF rMain(pad, btnY, cw, btnH);
             g_Gui.RectMainBtn   = { (LONG)rMain.X, (LONG)rMain.Y, (LONG)(rMain.X + rMain.Width), (LONG)(rMain.Y + rMain.Height) };
             g_Gui.RectUnloadBtn = { 0, 0, 0, 0 };
 
             if (found) {
-                Color mainFill = g_Gui.PressMain ? Color(255, 16, 115, 62)
-                               : (g_Gui.HoverMain ? Color(255, 28, 175, 92) : Color(255, 22, 150, 78));
-                FillRoundRect(g, rMain, 12.0f, mainFill);
-                DrawRoundRect(g, rMain, 12.0f, Color(255, 74, 222, 128), 1.8f);
-                g.DrawString(L"注 入  MOD", -1, &fBtn, rMain, &sfCenter, &textPrimary);
+                bool inv = g_Gui.HoverMain || g_Gui.PressMain;
+                g.FillRectangle(inv ? &fgBrush : &greenBrush, rMain);
+                g.DrawRectangle(inv ? &fgPenThick : &greenPen, rMain);
+                g.DrawString(L"注入 MOD", -1, &fBtn, rMain, &sfCenter, &bgBrush);
             } else {
-                FillRoundRect(g, rMain, 12.0f, Color(255, 28, 35, 48));
-                DrawRoundRect(g, rMain, 12.0f, Color(120, 100, 116, 139), 1.2f);
-                g.DrawString(L"请先启动游戏", -1, &fBtn, rMain, &sfCenter, &textMuted);
+                g.DrawRectangle(&fgPen, rMain);
+                g.DrawString(L"请先启动游戏", -1, &fBtn, rMain, &sfCenter, &fgBrush);
             }
         }
 
-        // Status line
-        RectF statusRect(pad, btnY + btnH + 8.0f, cw, 22.0f);
-        g.DrawString(g_Gui.StatusText.c_str(), -1, &fSub, statusRect, &sfCenter,
-                     g_Gui.StatusError ? &textRed : &textMuted);
+        // Action feedback line (same crisp foreground color, no gray)
+        if (!g_Gui.StatusText.empty()) {
+            RectF stRect(pad, btnY + btnH + 10.0f, cw, 24.0f);
+            g.DrawString(g_Gui.StatusText.c_str(), -1, &fBody, stRect, &sfCenter, &fgBrush);
+        }
 
-        // 4. Keybind & Gamepad Visual Diagram Card
-        RectF guideCard(pad, 260.0f, cw, static_cast<float>(h) - 260.0f - 20.0f);
-        FillRoundRect(g, guideCard, 12.0f, Color(255, 17, 23, 35));
-        DrawRoundRect(g, guideCard, 12.0f, Color(130, 82, 108, 145), 1.2f);
+        // Sharp horizontal divider
+        const float divY = 228.0f;
+        g.DrawLine(&fgPen, pad, divY, pad + cw, divY);
 
-        g.DrawString(L"按键与手柄操作示意", -1, &fCardTitle,
-                     PointF(guideCard.X + 16.0f, guideCard.Y + 14.0f), &textPrimary);
+        // 4. Keybind & Gamepad Diagram Section (Zero Cards, Zero Rounded Corners, Zero Gray Text)
+        g.DrawString(L"按键与手柄说明", -1, &fHeading, PointF(pad, divY + 18.0f), &fgBrush);
 
-        // Left: Vector Gamepad D-Pad Diagram
-        float dpadCx = guideCard.X + 82.0f;
-        float dpadCy = guideCard.Y + 118.0f;
-        DrawGamepadDpad(g, dpadCx, dpadCy, 46.0f, 26.0f);
+        const float dpadCx = pad + 64.0f;
+        const float dpadCy = divY + 132.0f;
+        DrawFlatDpad(g, dpadCx, dpadCy, 46.0f, 26.0f, colFg, colBg);
 
-        RectF dpadCap(guideCard.X + 14.0f, dpadCy + 64.0f, 136.0f, 22.0f);
-        g.DrawString(L"手柄十字键 (D-Pad)", -1, &fSub, dpadCap, &sfCenter, &textMuted);
+        RectF capRect(pad, dpadCy + 58.0f, 128.0f, 26.0f);
+        g.DrawString(L"手柄十字键", -1, &fBody, capRect, &sfCenter, &fgBrush);
 
-        // Right: Two callout boxes linked visually to UP and DOWN
-        float rx = guideCard.X + 164.0f;
-        float rw = guideCard.Width - 180.0f;
+        const float tx = pad + 154.0f;
 
-        // Callout 1: F1 / D-Pad Up -> Camera Cycle
-        RectF row1(rx, guideCard.Y + 52.0f, rw, 72.0f);
-        FillRoundRect(g, row1, 8.0f, Color(255, 14, 30, 46));
-        DrawRoundRect(g, row1, 8.0f, Color(190, 56, 189, 248), 1.2f);
+        // Connector lines from D-Pad UP & DOWN to text rows
+        g.DrawLine(&fgPen, dpadCx + 15.0f, dpadCy - 32.0f, tx - 10.0f, divY + 84.0f);
+        g.DrawLine(&fgPen, dpadCx + 15.0f, dpadCy + 32.0f, tx - 10.0f, divY + 168.0f);
 
-        // Connecting line from D-Pad UP to Row 1
-        Pen linkCyan(Color(160, 56, 189, 248), 1.4f);
-        g.DrawLine(&linkCyan, dpadCx + 15.0f, dpadCy - 32.0f, row1.X, row1.Y + 36.0f);
+        // Row 1: F1 / D-Pad Up
+        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 62.0f), &fgBrush);
+        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 88.0f), &fgBrush);
 
-        g.DrawString(L"[F1]  /  十字键 ↑", -1, &fCardTitle, PointF(row1.X + 12.0f, row1.Y + 10.0f), &textCyan);
-        g.DrawString(L"循环切换视角", -1, &fBody, PointF(row1.X + 12.0f, row1.Y + 33.0f), &textPrimary);
-        g.DrawString(L"第一人称 → 第三人称·近 → 远", -1, &fSub, PointF(row1.X + 12.0f, row1.Y + 52.0f), &textMuted);
-
-        // Callout 2: F6 / D-Pad Down -> Auto-Rescue
-        RectF row2(rx, guideCard.Y + 136.0f, rw, 72.0f);
-        FillRoundRect(g, row2, 8.0f, Color(255, 14, 34, 28));
-        DrawRoundRect(g, row2, 8.0f, Color(190, 74, 222, 128), 1.2f);
-
-        // Connecting line from D-Pad DOWN to Row 2
-        Pen linkGreen(Color(160, 74, 222, 128), 1.4f);
-        g.DrawLine(&linkGreen, dpadCx + 15.0f, dpadCy + 32.0f, row2.X, row2.Y + 36.0f);
-
-        g.DrawString(L"[F6]  /  十字键 ↓", -1, &fCardTitle, PointF(row2.X + 12.0f, row2.Y + 10.0f), &textGreen);
-        g.DrawString(L"开关自动回舱 (AUTO RESCUE)", -1, &fBody, PointF(row2.X + 12.0f, row2.Y + 33.0f), &textPrimary);
-        g.DrawString(L"飞出舱外自动拉回 · 冷却 29s", -1, &fSub, PointF(row2.X + 12.0f, row2.Y + 52.0f), &textMuted);
+        // Row 2: F6 / D-Pad Down
+        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 146.0f), &fgBrush);
+        g.DrawString(L"开关自动回舱 (冷却 29s)", -1, &fBody, PointF(tx, divY + 172.0f), &fgBrush);
     }
 
     BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
@@ -488,9 +414,20 @@ void PaintGui(HWND hwnd) {
     EndPaint(hwnd, &ps);
 }
 
-void RefreshProcessState(HWND hwnd) {
-    DWORD pid = FindProcessId(kTargetProcess);
-    bool inj  = pid ? IsModuleLoaded(pid, kDllName) : false;
+void ApplyTitleBarTheme(HWND hwnd, bool dark) {
+    BOOL d = dark ? TRUE : FALSE;
+    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &d, sizeof(d));
+}
+
+void RefreshState(HWND hwnd) {
+    DWORD pid  = FindProcessId(kTargetProcess);
+    bool  inj  = pid ? IsModuleLoaded(pid, kDllName) : false;
+    bool  dark = IsSystemDarkTheme();
+    if (dark != g_Gui.DarkMode) {
+        g_Gui.DarkMode = dark;
+        ApplyTitleBarTheme(hwnd, dark);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
     if (pid != g_Gui.Pid || inj != g_Gui.Injected) {
         g_Gui.Pid      = pid;
         g_Gui.Injected = inj;
@@ -502,11 +439,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE:
         SetTimer(hwnd, kPollTimerId, 500, nullptr);
-        RefreshProcessState(hwnd);
+        RefreshState(hwnd);
         return 0;
 
     case WM_TIMER:
-        if (wParam == kPollTimerId) RefreshProcessState(hwnd);
+        if (wParam == kPollTimerId) RefreshState(hwnd);
+        return 0;
+
+    case WM_SETTINGCHANGE:
+        RefreshState(hwnd);
         return 0;
 
     case WM_MOUSEMOVE: {
@@ -542,26 +483,24 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         if (doMain && g_Gui.Pid != 0) {
             std::wstring msgOut;
-            bool ok = false;
             if (g_Gui.Injected) {
                 if (SignalUnload(g_Gui.Pid, &msgOut)) {
                     Sleep(150);
-                    ok = InjectDll(g_Gui.Pid, GetDllFullPath(), &msgOut);
-                    if (ok) msgOut = L"重新加载成功！";
+                    if (InjectDll(g_Gui.Pid, GetDllFullPath(), &msgOut)) {
+                        msgOut = L"重新注入成功";
+                    }
                 }
             } else {
-                ok = InjectDll(g_Gui.Pid, GetDllFullPath(), &msgOut);
+                InjectDll(g_Gui.Pid, GetDllFullPath(), &msgOut);
             }
-            g_Gui.StatusText  = msgOut;
-            g_Gui.StatusError = !ok;
-            RefreshProcessState(hwnd);
+            g_Gui.StatusText = msgOut;
+            RefreshState(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
         } else if (doUnload && g_Gui.Pid != 0) {
             std::wstring msgOut;
-            bool ok = SignalUnload(g_Gui.Pid, &msgOut);
-            g_Gui.StatusText  = msgOut;
-            g_Gui.StatusError = !ok;
-            RefreshProcessState(hwnd);
+            SignalUnload(g_Gui.Pid, &msgOut);
+            g_Gui.StatusText = msgOut;
+            RefreshState(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
         } else {
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -597,6 +536,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     if (argv) LocalFree(argv);
 
     SetProcessDPIAware();
+    g_Gui.DarkMode = IsSystemDarkTheme();
 
     Gdiplus::GdiplusStartupInput gdipIn;
     ULONG_PTR gdipToken = 0;
@@ -610,8 +550,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     wc.lpszClassName = L"APBUModInjectorWindow";
     RegisterClassExW(&wc);
 
-    constexpr int kWinW = 500;
-    constexpr int kWinH = 516;
+    constexpr int kWinW = 480;
+    constexpr int kWinH = 468;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT wr{ 0, 0, kWinW, kWinH };
     AdjustWindowRect(&wr, style, FALSE);
@@ -626,10 +566,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
         (sw - ww) / 2, (sh - wh) / 2, ww, wh,
         nullptr, nullptr, hInst, nullptr);
 
-    // Enable Windows 10/11 dark title bar
-    BOOL dark = TRUE;
-    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-
+    ApplyTitleBarTheme(hwnd, g_Gui.DarkMode);
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);
 
