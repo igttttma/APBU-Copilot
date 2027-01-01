@@ -225,6 +225,29 @@ inline UObject* FindObjectByName(const char* objName) {
     return nullptr;
 }
 
+// Safely checks whether a cached UObject* is still present in GUObjectArray and not destroyed.
+// Never dereferences `target` until confirmed in GUObjectArray, preventing UAF crashes across ClientTravel/GC.
+inline bool IsObjectAlive(const UObject* target) {
+    if (!target) return false;
+    auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + RVA_GOBJECTS);
+    if (!arr || !arr->Objects) return false;
+    int32_t total  = arr->NumElements;
+    int32_t chunks = arr->NumChunks;
+    for (int32_t c = 0; c < chunks; ++c) {
+        FUObjectItem* chunk = arr->Objects[c];
+        if (!chunk) continue;
+        int32_t count = total - c * 65536;
+        if (count > 65536) count = 65536;
+        for (int32_t i = 0; i < count; ++i) {
+            if (chunk[i].Object == target) {
+                // RF_BeginDestroyed (0x00400000) | RF_FinishDestroyed (0x00800000)
+                return (target->ObjectFlags & 0x00C00000) == 0;
+            }
+        }
+    }
+    return false;
+}
+
 template <typename Fn>
 inline void ForEachObject(Fn&& callback) {
     auto* arr = reinterpret_cast<FChunkedFixedUObjectArray*>(GetImageBase() + RVA_GOBJECTS);

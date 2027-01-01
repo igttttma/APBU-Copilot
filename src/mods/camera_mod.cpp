@@ -358,7 +358,13 @@ void CameraMod::PostUpdate(ue58::UObject* pcm, float deltaTime) {
     }
 
     if (target != m_LastPawn) {
-        if (m_LastPawn) ApplyPawnState(m_LastPawn, false);
+        // Guard against UAF after ClientTravel / level transition GC
+        if (m_LastPawn && ue58::IsObjectAlive(m_LastPawn)) {
+            ApplyPawnState(m_LastPawn, false);
+        } else if (m_LastPawn) {
+            std::lock_guard<std::mutex> lock(m_VisMutex);
+            m_HiddenByGameComps.clear();
+        }
         m_LastPawn = target;
         m_SavedRotFlags = false;
         m_CurrentArmFrac = 1.0;
@@ -446,8 +452,10 @@ void CameraMod::Shutdown() {
         Sleep(60);
     }
     SetPilotYawUnlock(false);
-    SetHeadVisible(m_LastPawn, false);
-    if (m_LastPawn) SetCrewFPMaterialCutout(m_LastPawn, true);
+    ue58::UObject* livePawn = ue58::IsObjectAlive(m_LastPawn) ? m_LastPawn : nullptr;
+    SetHeadVisible(livePawn, false);
+    if (livePawn) SetCrewFPMaterialCutout(livePawn, true);
+    m_LastPawn = nullptr;
 }
 
 } // namespace mods

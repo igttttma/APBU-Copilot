@@ -31,6 +31,13 @@ void __fastcall Hook_UpdateViewTarget(ue58::UObject* pcm, void* outVT, float del
     mods::CameraMod::Get().PreUpdate(pcm);
     g_OrigUpdateViewTarget(pcm, outVT, deltaTime);
 
+    // Detect world/PlayerCameraManager swap (e.g. ClientTravel into multiplayer lobby)
+    static ue58::UObject* s_LastPcm = nullptr;
+    if (pcm != s_LastPcm) {
+        s_LastPcm = pcm;
+        mods::TelemetryMod::Get().InvalidateCache();
+    }
+
     // Strictly GameThread: sample telemetry, evaluate auto-rescue, and apply camera offset
     mods::TelemetryMod::Get().Tick();
     bool inGameplay = false;

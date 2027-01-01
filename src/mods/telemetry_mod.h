@@ -11,6 +11,8 @@ public:
     void Init();
     // Called on UE GameThread every frame
     void Tick();
+    // Clears cached world actors (call on level travel / ViewTarget swap)
+    void InvalidateCache();
 
     ue58::UObject* GetCachedGameState() const { return m_CachedGameState; }
     ue58::UObject* GetCachedPlane() const     { return m_CachedPlane; }
