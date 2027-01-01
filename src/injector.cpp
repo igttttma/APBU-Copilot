@@ -332,6 +332,7 @@ void PaintGui(HWND hwnd) {
         FontFamily ff(L"Microsoft YaHei UI");
         Font fHeading(&ff, 13.5f * S, FontStyleBold, UnitPixel);
         Font fBody(&ff, 12.5f * S, FontStyleRegular, UnitPixel);
+        Font fNote(&ff, 12.0f * S, FontStyleRegular, UnitPixel);
         Font fBtn(&ff, 16.0f * S, FontStyleBold, UnitPixel);
         Font fBtnSm(&ff, 13.5f * S, FontStyleBold, UnitPixel);
 
@@ -410,25 +411,29 @@ void PaintGui(HWND hwnd) {
         g.DrawString(L"按键与手柄说明", -1, &fHeading, PointF(pad, divY + 12.0f * S), &fgBrush);
 
         const float dpadCx = pad + 48.0f * S;
-        const float dpadCy = divY + 92.0f * S;
-        DrawFlatDpad(g, dpadCx, dpadCy, 34.0f * S, 20.0f * S, S, colFg, colBg);
+        const float dpadCy = divY + 84.0f * S;
+        DrawFlatDpad(g, dpadCx, dpadCy, 32.0f * S, 19.0f * S, S, colFg, colBg);
 
-        RectF capRect(pad, dpadCy + 42.0f * S, 96.0f * S, 20.0f * S);
+        RectF capRect(pad, dpadCy + 39.0f * S, 96.0f * S, 20.0f * S);
         g.DrawString(L"手柄十字键", -1, &fBody, capRect, &sfCenter, &fgBrush);
 
-        const float tx = pad + 116.0f * S;
+        const float tx = pad + 122.0f * S;
 
         // Connector lines from D-Pad UP & DOWN to text rows
-        g.DrawLine(&linePen, dpadCx + 12.0f * S, dpadCy - 23.0f * S, tx - 8.0f * S, divY + 60.0f * S);
-        g.DrawLine(&linePen, dpadCx + 12.0f * S, dpadCy + 23.0f * S, tx - 8.0f * S, divY + 120.0f * S);
+        g.DrawLine(&linePen, dpadCx + 11.0f * S, dpadCy - 22.0f * S, tx - 10.0f * S, divY + 56.0f * S);
+        g.DrawLine(&linePen, dpadCx + 11.0f * S, dpadCy + 22.0f * S, tx - 10.0f * S, divY + 112.0f * S);
 
         // Row 1: F1 / D-Pad Up
-        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 44.0f * S), &fgBrush);
-        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 65.0f * S), &fgBrush);
+        g.DrawString(L"F1  /  十字键 ↑", -1, &fHeading, PointF(tx, divY + 40.0f * S), &fgBrush);
+        g.DrawString(L"循环切换第一 / 第三人称视角", -1, &fBody, PointF(tx, divY + 61.0f * S), &fgBrush);
 
         // Row 2: F6 / D-Pad Down
-        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 104.0f * S), &fgBrush);
-        g.DrawString(L"开关自动回舱 (冷却 29s)", -1, &fBody, PointF(tx, divY + 125.0f * S), &fgBrush);
+        g.DrawString(L"F6  /  十字键 ↓", -1, &fHeading, PointF(tx, divY + 96.0f * S), &fgBrush);
+        g.DrawString(L"开关自动回舱", -1, &fBody, PointF(tx, divY + 117.0f * S), &fgBrush);
+
+        // Full-width single-line cooldown note at bottom
+        g.DrawString(L"由于游戏机制限制，单次拉回后有30s冷却时间，过后自动救援可继续生效",
+                     -1, &fNote, PointF(pad, divY + 154.0f * S), &fgBrush);
     }
 
     BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
@@ -595,8 +600,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     RegisterClassExW(&wc);
 
     const float initScale = GetWindowDpiScale(nullptr);
-    const int kWinW = static_cast<int>(370.0f * initScale + 0.5f);
-    const int kWinH = static_cast<int>(286.0f * initScale + 0.5f);
+    const int kWinW = static_cast<int>(436.0f * initScale + 0.5f);
+    const int kWinH = static_cast<int>(306.0f * initScale + 0.5f);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT wr{ 0, 0, kWinW, kWinH };
     AdjustWindowRect(&wr, style, FALSE);
