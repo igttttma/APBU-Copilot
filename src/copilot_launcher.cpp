@@ -19,6 +19,7 @@ constexpr const wchar_t* kDllName         = L"APBUMod.dll";
 constexpr const wchar_t* kUnloadEventName = L"Local\\APBUMod_UnloadEvent";
 constexpr UINT_PTR       kPollTimerId     = 1;
 constexpr int            kAppIconResId    = 101;
+constexpr int            kEmbeddedDllId   = 201;
 
 // Verified target build fingerprint (++UE5+Release-5.8-CL-58210709)
 constexpr DWORD     kExpectedPeTimestamp = 0xD8DCA62A;
@@ -103,13 +104,47 @@ bool IsModuleLoaded(DWORD pid, const wchar_t* modName) {
     return found;
 }
 
-std::wstring GetDllFullPath() {
-    wchar_t exePath[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-    std::wstring dir(exePath);
-    auto pos = dir.find_last_of(L"\\/");
-    if (pos != std::wstring::npos) dir = dir.substr(0, pos + 1);
-    return dir + kDllName;
+std::wstring ExtractEmbeddedDll(std::wstring* outErr = nullptr) {
+    HRSRC hRes = FindResourceW(nullptr, MAKEINTRESOURCEW(kEmbeddedDllId), RT_RCDATA);
+    if (!hRes) {
+        // Fallback: look for APBUMod.dll next to the executable
+        wchar_t exePath[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+        std::wstring dir(exePath);
+        auto pos = dir.find_last_of(L"\\/");
+        if (pos != std::wstring::npos) dir = dir.substr(0, pos + 1);
+        return dir + kDllName;
+    }
+
+    HGLOBAL hMem = LoadResource(nullptr, hRes);
+    const void* data = hMem ? LockResource(hMem) : nullptr;
+    DWORD sz = SizeofResource(nullptr, hRes);
+    if (!data || sz == 0) {
+        if (outErr) *outErr = L"内置模块读取失败";
+        return L"";
+    }
+
+    wchar_t tempBuf[MAX_PATH]{};
+    DWORD n = GetTempPathW(MAX_PATH, tempBuf);
+    std::wstring dir = (n > 0 && n < MAX_PATH) ? (std::wstring(tempBuf) + L"APBUCopilot") : L".";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    std::wstring outPath = dir + L"\\" + kDllName;
+
+    HANDLE hFile = CreateFileW(outPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                               nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        // If file already exists and is readable, reuse it; otherwise report error
+        if (GetFileAttributesW(outPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            return outPath;
+        }
+        if (outErr) *outErr = L"无法释放内置模块";
+        return L"";
+    }
+
+    DWORD written = 0;
+    WriteFile(hFile, data, sz, &written, nullptr);
+    CloseHandle(hFile);
+    return (written == sz) ? outPath : L"";
 }
 
 bool SignalUnload(DWORD pid, std::wstring* outMsg = nullptr) {
@@ -215,7 +250,6 @@ int RunCliMode(int argc, wchar_t** argv) {
     }
     wprintf(L"[*] Found %s (PID %lu)\n", kTargetProcess, pid);
 
-    std::wstring dllPath = GetDllFullPath();
     std::wstring msg;
     int rc = 0;
 
@@ -225,14 +259,16 @@ int RunCliMode(int argc, wchar_t** argv) {
     } else if (mode == L"--reload") {
         if (SignalUnload(pid, &msg)) {
             Sleep(150);
-            rc = LoadModIntoProcess(pid, dllPath, &msg) ? 0 : 1;
+            std::wstring dllPath = ExtractEmbeddedDll(&msg);
+            rc = (!dllPath.empty() && LoadModIntoProcess(pid, dllPath, &msg)) ? 0 : 1;
             wprintf(L"[%c] %s\n", rc == 0 ? L'+' : L'!', msg.c_str());
         } else {
             wprintf(L"[!] %s\n", msg.c_str());
             rc = 1;
         }
     } else {
-        rc = LoadModIntoProcess(pid, dllPath, &msg) ? 0 : 1;
+        std::wstring dllPath = ExtractEmbeddedDll(&msg);
+        rc = (!dllPath.empty() && LoadModIntoProcess(pid, dllPath, &msg)) ? 0 : 1;
         wprintf(L"[%c] %s\n", rc == 0 ? L'+' : L'!', msg.c_str());
     }
 
@@ -475,7 +511,7 @@ void PaintGui(HWND hwnd) {
                 bool inv = g_Gui.HoverMain || g_Gui.PressMain;
                 g.FillRectangle(inv ? &fgBrush : &greenBrush, rMain);
                 g.DrawRectangle(inv ? &fgPenThick : &greenPen, rMain);
-                g.DrawString(zh ? L"启动 Copilot" : L"Launch Copilot", -1, &fBtn, rMain, &sfCenter, &bgBrush);
+                g.DrawString(zh ? L"加载到游戏" : L"Load to Game", -1, &fBtn, rMain, &sfCenter, &bgBrush);
             } else {
                 g.DrawRectangle(&fgPen, rMain);
                 g.DrawString(zh ? L"请先启动游戏" : L"Launch Game First", -1, &fBtn, rMain, &sfCenter, &fgBrush);
@@ -618,10 +654,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (g_Gui.Loaded) {
                 if (SignalUnload(g_Gui.Pid)) {
                     Sleep(150);
-                    LoadModIntoProcess(g_Gui.Pid, GetDllFullPath());
+                    std::wstring dllPath = ExtractEmbeddedDll();
+                    if (!dllPath.empty()) LoadModIntoProcess(g_Gui.Pid, dllPath);
                 }
             } else {
-                LoadModIntoProcess(g_Gui.Pid, GetDllFullPath());
+                std::wstring dllPath = ExtractEmbeddedDll();
+                if (!dllPath.empty()) LoadModIntoProcess(g_Gui.Pid, dllPath);
             }
             RefreshState(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);

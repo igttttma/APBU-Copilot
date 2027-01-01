@@ -56,6 +56,11 @@ add_executable(APBUCopilot WIN32
     src/copilot_launcher.cpp
     src/copilot.rc
 )
+add_dependencies(APBUCopilot APBUMod)
+set_source_files_properties(src/copilot.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/APBUMod.dll"
+)
+target_include_directories(APBUCopilot PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(APBUCopilot PRIVATE WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 target_compile_options(APBUCopilot PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(APBUCopilot PRIVATE gdiplus dwmapi)

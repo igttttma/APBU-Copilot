@@ -5,19 +5,28 @@
 #include <cstdio>
 #include <mutex>
 #include <share.h>
+#include <string>
 
 namespace core {
 
 namespace {
-constexpr const char* kLogPath = "D:\\APBU_Mods\\apbu_mod.log";
 std::mutex g_LogMutex;
 FILE*      g_LogFile = nullptr;
+
+std::string GetLogPath() {
+    char buf[MAX_PATH]{};
+    DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", buf, MAX_PATH);
+    std::string dir = (n > 0 && n < MAX_PATH) ? (std::string(buf) + "\\APBUCopilot") : ".";
+    CreateDirectoryA(dir.c_str(), nullptr);
+    return dir + "\\apbu_copilot.log";
+}
 } // namespace
 
 void Log(const char* fmt, ...) {
     std::lock_guard<std::mutex> lock(g_LogMutex);
     if (!g_LogFile) {
-        g_LogFile = _fsopen(kLogPath, "a", _SH_DENYNO);
+        std::string path = GetLogPath();
+        g_LogFile = _fsopen(path.c_str(), "a", _SH_DENYNO);
     }
     if (!g_LogFile) return;
 

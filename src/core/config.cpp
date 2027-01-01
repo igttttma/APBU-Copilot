@@ -1,6 +1,7 @@
 #include "core/config.h"
 #include "core/log.h"
 
+#include <Windows.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -11,8 +12,15 @@
 namespace core {
 
 namespace {
-constexpr const char* kConfigPath = "D:\\APBU_Mods\\config.ini";
 ModConfig g_Config;
+
+std::string GetConfigPath() {
+    char buf[MAX_PATH]{};
+    DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", buf, MAX_PATH);
+    std::string dir = (n > 0 && n < MAX_PATH) ? (std::string(buf) + "\\APBUCopilot") : ".";
+    CreateDirectoryA(dir.c_str(), nullptr);
+    return dir + "\\config.ini";
+}
 } // namespace
 
 ModConfig& GetConfig() {
@@ -20,7 +28,8 @@ ModConfig& GetConfig() {
 }
 
 void SaveConfig() {
-    FILE* f = _fsopen(kConfigPath, "w", _SH_DENYNO);
+    std::string path = GetConfigPath();
+    FILE* f = _fsopen(path.c_str(), "w", _SH_DENYNO);
     if (!f) return;
     fprintf(f, "[Presets]\n");
     fprintf(f, "NearDistance=%.1f\n",      g_Config.NearDistance);
@@ -36,10 +45,11 @@ void SaveConfig() {
 }
 
 void LoadConfig() {
-    FILE* f = _fsopen(kConfigPath, "r", _SH_DENYNO);
+    std::string path = GetConfigPath();
+    FILE* f = _fsopen(path.c_str(), "r", _SH_DENYNO);
     if (!f) {
         SaveConfig();
-        Log("Created default config at %s", kConfigPath);
+        Log("Created default config at %s", path.c_str());
         return;
     }
     char line[256];
