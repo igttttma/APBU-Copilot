@@ -180,11 +180,22 @@ bool InitOverlayResources(IDXGISwapChain3* swapChain) {
     io.IniFilename = nullptr; // Don't litter imgui.ini in game directory
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 
-    // Load crisp modern UI font (Segoe UI / Consolas fallback)
+    // Load crisp modern UI font (Segoe UI Bold + Microsoft YaHei Bold CJK merge).
+    // Base size 21.0f at 960p matches native bottom HUD prompt cap-height (~12px at 1200p);
+    // ImGui 1.92 dynamically rasterizes via PushFont(nullptr, size) for crisp scaling at any resolution.
     if (GetFileAttributesA("C:\\Windows\\Fonts\\segoeuib.ttf") != INVALID_FILE_ATTRIBUTES) {
-        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 15.0f);
+        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 21.0f);
     } else if (GetFileAttributesA("C:\\Windows\\Fonts\\consolab.ttf") != INVALID_FILE_ATTRIBUTES) {
-        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consolab.ttf", 14.0f);
+        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consolab.ttf", 20.0f);
+    }
+    if (GetFileAttributesA("C:\\Windows\\Fonts\\msyhbd.ttc") != INVALID_FILE_ATTRIBUTES) {
+        ImFontConfig cjkCfg{};
+        cjkCfg.MergeMode = true;
+        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\msyhbd.ttc", 21.0f, &cjkCfg);
+    } else if (GetFileAttributesA("C:\\Windows\\Fonts\\msyh.ttc") != INVALID_FILE_ATTRIBUTES) {
+        ImFontConfig cjkCfg{};
+        cjkCfg.MergeMode = true;
+        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\msyh.ttc", 21.0f, &cjkCfg);
     }
 
     ImGui::StyleColorsDark();

@@ -34,6 +34,7 @@ target_include_directories(APBUMod PRIVATE
     ${MINHOOK_DIR}/include
 )
 target_compile_definitions(APBUMod PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(APBUMod PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(APBUMod PRIVATE d3d12 dxgi)
 
 add_executable(Injector

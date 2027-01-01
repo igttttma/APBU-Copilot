@@ -75,6 +75,12 @@ struct FlightTelemetry {
     float RidgeAlt   = 0.0f;
     std::vector<WeatherCell> Cells;
     std::vector<Waypoint>    Waypoints;
+
+    // Client Auto-Rescue & HUD status (F1 camera, F6 auto-rescue, auto-detected language)
+    int   CamMode           = 0;     // 0=1st, 1=3rd Near, 2=3rd Far
+    bool  AutoRescueOn      = true;
+    float RescueCooldownSec = 0.0f;
+    bool  IsChinese         = false;
 };
 
 class TelemetryStore {

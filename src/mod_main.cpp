@@ -21,7 +21,7 @@ constexpr const wchar_t* kUnloadEventName = L"Local\\APBUMod_UnloadEvent";
 constexpr const char*    kConfigPath      = "D:\\APBU_Mods\\config.ini";
 constexpr const char*    kLogPath         = "D:\\APBU_Mods\\apbu_mod.log";
 
-// Camera mode cycle on CapsLock: 0 = First-Person, 1 = Third-Person Near, 2 = Third-Person Far
+// Camera mode cycle on F1: 0 = First-Person, 1 = Third-Person Near, 2 = Third-Person Far
 enum CamMode : int {
     MODE_FIRST_PERSON = 0,
     MODE_THIRD_NEAR   = 1,
@@ -32,8 +32,11 @@ HMODULE g_hModule = nullptr;
 std::atomic<bool> g_Running{true};
 std::atomic<int>  g_CamMode{MODE_FIRST_PERSON};
 std::atomic<bool> g_MfdVisible{true};
+std::atomic<bool> g_AutoRescue{true};
 std::atomic<bool> g_NeedStateRefresh{false};
 std::atomic<int>  g_InFlightCalls{0};
+
+constexpr double kServerUnstickCooldownSec = 29.0;
 
 // Presets (editable in config.ini)
 float g_NearDistance      = 150.0f;
@@ -52,10 +55,17 @@ using FnDoUpdateCamera = void(__fastcall*)(ue58::UObject* self, float deltaTime)
 FnDoUpdateCamera g_OrigDoUpdateCamera = nullptr;
 void**           g_PcmVTableSlot = nullptr;
 
-ue58::UObject* g_FnSetOwnerNoSee   = nullptr;
-ue58::UObject* g_FnLineTraceSingle = nullptr;
-ue58::UObject* g_FnSetScalarParam  = nullptr;
-ue58::UObject* g_KslDefaultObject  = nullptr;
+ue58::UObject* g_FnSetOwnerNoSee      = nullptr;
+ue58::UObject* g_FnLineTraceSingle    = nullptr;
+ue58::UObject* g_FnSetScalarParam     = nullptr;
+ue58::UObject* g_FnServerUnstick      = nullptr;
+ue58::UObject* g_FnGetCurrentLanguage = nullptr;
+ue58::UObject* g_KslDefaultObject     = nullptr;
+ue58::UObject* g_KilDefaultObject     = nullptr;
+ULONGLONG      g_LastUnstickSentMs    = 0;
+bool           g_IsChinese            = false;
+int            g_LangPollTick         = 0;
+std::string    g_LastLangCode;
 ue58::UObject* g_LastPawn          = nullptr;
 ue58::UObject* g_CachedGameState   = nullptr;
 ue58::UObject* g_CachedPlane       = nullptr;
@@ -119,6 +129,7 @@ void SaveConfig() {
     fprintf(f, "PlaneNearHeight=%.1f\n", g_PlaneNearHeight);
     fprintf(f, "PlaneFarDistance=%.1f\n", g_PlaneFarDistance);
     fprintf(f, "PlaneFarHeight=%.1f\n", g_PlaneFarHeight);
+    fprintf(f, "AutoRescue=%d\n", g_AutoRescue.load() ? 1 : 0);
     fclose(f);
 }
 
@@ -152,6 +163,7 @@ void LoadConfig() {
         else if (key == "PlaneNearHeight")   g_PlaneNearHeight   = std::clamp(static_cast<float>(atof(val.c_str())), -500.0f, 2000.0f);
         else if (key == "PlaneFarDistance")  g_PlaneFarDistance  = std::clamp(static_cast<float>(atof(val.c_str())), 800.0f, 10000.0f);
         else if (key == "PlaneFarHeight")    g_PlaneFarHeight    = std::clamp(static_cast<float>(atof(val.c_str())), -500.0f, 2500.0f);
+        else if (key == "AutoRescue")        g_AutoRescue.store(atoi(val.c_str()) != 0);
     }
     fclose(f);
     Log("Loaded presets: Char=(%.0f/%.0f) Plane=(%.0f/%.0f)",
@@ -425,7 +437,40 @@ double ComputeCollisionFraction(ue58::UObject* pawn, const ue58::FVector& start,
     return std::clamp(static_cast<double>(hitTime) - marginFrac, 0.08, 1.0);
 }
 
+void PollGameLanguage() {
+    if (!g_KilDefaultObject || !g_FnGetCurrentLanguage) return;
+    if (g_LangPollTick++ % 180 != 0) return;
+
+    struct FStringRaw {
+        wchar_t* Data;
+        int32_t  Num;
+        int32_t  Max;
+    };
+    struct {
+        FStringRaw ReturnValue;
+    } params{{nullptr, 0, 0}};
+
+    ue58::ProcessEvent(g_KilDefaultObject, g_FnGetCurrentLanguage, &params);
+    if (params.ReturnValue.Data && params.ReturnValue.Num > 1 && params.ReturnValue.Num < 64) {
+        std::string code;
+        for (int32_t i = 0; i < params.ReturnValue.Num - 1; ++i) {
+            wchar_t c = params.ReturnValue.Data[i];
+            if (c == 0) break;
+            code.push_back((c < 128) ? static_cast<char>(c) : '?');
+        }
+        bool isZh = (code.size() >= 2 &&
+                     (code[0] == 'z' || code[0] == 'Z') &&
+                     (code[1] == 'h' || code[1] == 'H'));
+        g_IsChinese = isZh;
+        if (code != g_LastLangCode) {
+            g_LastLangCode = code;
+            Log("Game language detected: '%s' -> HUD=%s", code.c_str(), isZh ? "ZH" : "EN");
+        }
+    }
+}
+
 void SampleFlightTelemetry() {
+    PollGameLanguage();
     // Re-locate live TJGameState / TJPlane periodically (every ~60 frames) or when null
     if (!g_CachedGameState || !g_CachedPlane || (++g_TelemetryScanTick >= 60)) {
         g_TelemetryScanTick = 0;
@@ -449,7 +494,19 @@ void SampleFlightTelemetry() {
     mfd::FlightTelemetry t{};
     if (!g_CachedPlane) {
         t.Valid = false;
-        mfd::TelemetryStore::Get().Update(t);
+        t.CamMode      = g_CamMode.load(std::memory_order_relaxed);
+    t.AutoRescueOn = g_AutoRescue.load(std::memory_order_relaxed);
+    t.IsChinese    = g_IsChinese;
+    if (g_LastUnstickSentMs != 0) {
+        double elapsed = static_cast<double>(GetTickCount64() - g_LastUnstickSentMs) / 1000.0;
+        t.RescueCooldownSec = (elapsed < kServerUnstickCooldownSec)
+                            ? static_cast<float>(kServerUnstickCooldownSec - elapsed)
+                            : 0.0f;
+    } else {
+        t.RescueCooldownSec = 0.0f;
+    }
+
+    mfd::TelemetryStore::Get().Update(t);
         return;
     }
 
@@ -545,6 +602,18 @@ void SampleFlightTelemetry() {
         }
     }
 
+    t.CamMode      = g_CamMode.load(std::memory_order_relaxed);
+    t.AutoRescueOn = g_AutoRescue.load(std::memory_order_relaxed);
+    t.IsChinese    = g_IsChinese;
+    if (g_LastUnstickSentMs != 0) {
+        double elapsed = static_cast<double>(GetTickCount64() - g_LastUnstickSentMs) / 1000.0;
+        t.RescueCooldownSec = (elapsed < kServerUnstickCooldownSec)
+                            ? static_cast<float>(kServerUnstickCooldownSec - elapsed)
+                            : 0.0f;
+    } else {
+        t.RescueCooldownSec = 0.0f;
+    }
+
     mfd::TelemetryStore::Get().Update(t);
 }
 
@@ -572,6 +641,68 @@ ue58::FVector GetPlaneCenter() {
     return center;
 }
 
+// Client-safe overboard rescue: invokes native TJPlayerController::ServerUnstick RPC
+// before the Host's overboard kill threshold (Z < -1560 or |X|/|Y| > 7500 for 0.6s).
+// Works in both Client (remote RPC to Host, 29s server cooldown) and Host/Solo sessions.
+void CheckAndTriggerClientRescue(ue58::UObject* pcm, ue58::UObject* crew) {
+    if (!pcm || !crew || !g_FnServerUnstick) return;
+    if (!g_AutoRescue.load(std::memory_order_relaxed)) return;
+
+    auto* crewBytes = reinterpret_cast<const uint8_t*>(crew);
+    bool bLost = (*(crewBytes + ue58::OFF_TJCREW_BLOST)) != 0;
+    if (bLost) return;
+
+    // Resolve local TJPlayerController from PlayerCameraManager::PCOwner (fallback: Pawn::Controller)
+    ue58::UObject* pc = *reinterpret_cast<ue58::UObject* const*>(
+        reinterpret_cast<const uint8_t*>(pcm) + ue58::OFF_PCM_PCOWNER);
+    if (!pc) {
+        pc = *reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_PAWN_CONTROLLER);
+    }
+    if (!pc || !ue58::IsA(pc, "TJPlayerController")) return;
+
+    // Respect staging check (ServerUnstick_Implementation rejects while bStaging == true)
+    if (g_CachedGameState) {
+        bool bStaging = (*(reinterpret_cast<const uint8_t*>(g_CachedGameState) + ue58::OFF_TJGS_BSTAGING)) != 0;
+        if (bStaging) return;
+    }
+
+    // Do not auto-trigger while seated or climbing a ladder
+    if (*reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_TJCREW_SEAT) != nullptr) return;
+    if (*reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_TJCREW_CLIMBLADDER) != nullptr) return;
+
+    ue58::UObject* root = *reinterpret_cast<ue58::UObject* const*>(crewBytes + ue58::OFF_ACTOR_ROOTCOMPONENT);
+    if (!root) return;
+    const auto* loc = reinterpret_cast<const ue58::FVector*>(
+        reinterpret_cast<const uint8_t*>(root) + ue58::OFF_SCENE_REL_LOCATION);
+
+    bool airborne = false;
+    if (g_CachedPlane) {
+        uint8_t flags0 = *(reinterpret_cast<const uint8_t*>(g_CachedPlane) + ue58::OFF_TJPLANE_FLAGS0);
+        airborne = (flags0 & 0x01) != 0;
+    }
+
+    // Trigger well outside the aircraft/wings yet safely before Host kill bounds (-1560 / 7500 + 0.6s)
+    bool outOfBounds = false;
+    if (airborne) {
+        outOfBounds = (loc->Z < -650.0) || (std::abs(loc->X) > 4500.0) || (std::abs(loc->Y) > 4500.0);
+    } else {
+        outOfBounds = (loc->Z < -600.0);
+    }
+    if (!outOfBounds) return;
+
+    // Respect the Host's hardcoded 29s ServerUnstick cooldown
+    ULONGLONG now = GetTickCount64();
+    if (g_LastUnstickSentMs != 0 &&
+        static_cast<double>(now - g_LastUnstickSentMs) < kServerUnstickCooldownSec * 1000.0) {
+        return;
+    }
+    g_LastUnstickSentMs = now;
+
+    ue58::ProcessEvent(pc, g_FnServerUnstick, nullptr);
+    Log("[Rescue] Auto ServerUnstick RPC sent! airborne=%d pos=(%.0f, %.0f, %.0f)",
+        airborne ? 1 : 0, loc->X, loc->Y, loc->Z);
+}
+
 void __fastcall Hook_DoUpdateCamera(ue58::UObject* pcm, float deltaTime) {
     g_InFlightCalls.fetch_add(1, std::memory_order_acquire);
 
@@ -587,7 +718,9 @@ void __fastcall Hook_DoUpdateCamera(ue58::UObject* pcm, float deltaTime) {
     g_OrigDoUpdateCamera(pcm, deltaTime);
 
     // Sample MFD flight telemetry safely on the UE GameThread
-    if (g_MfdVisible.load(std::memory_order_relaxed) || g_CamMode.load(std::memory_order_relaxed) != MODE_FIRST_PERSON) {
+    if (g_MfdVisible.load(std::memory_order_relaxed) ||
+        g_CamMode.load(std::memory_order_relaxed) != MODE_FIRST_PERSON ||
+        g_AutoRescue.load(std::memory_order_relaxed)) {
         SampleFlightTelemetry();
     }
 
@@ -603,6 +736,11 @@ void __fastcall Hook_DoUpdateCamera(ue58::UObject* pcm, float deltaTime) {
                 Log("Active ViewTarget: %s [%s]",
                     ue58::GetObjectName(target).c_str(),
                     ue58::GetClassName(target).c_str());
+            }
+
+            // Client-safe overboard auto-rescue (ServerUnstick RPC before Host kill-Z)
+            if (ue58::IsA(target, "TJCrew")) {
+                CheckAndTriggerClientRescue(pcm, target);
             }
 
             int mode = g_CamMode.load(std::memory_order_relaxed);
@@ -749,10 +887,15 @@ DWORD WINAPI ModThread(LPVOID) {
 
     LoadConfig();
 
-    g_FnSetOwnerNoSee   = ue58::FindFunction("PrimitiveComponent", "SetOwnerNoSee");
-    g_FnLineTraceSingle = ue58::FindFunction("KismetSystemLibrary", "LineTraceSingle");
-    g_FnSetScalarParam  = ue58::FindFunction("MaterialInstanceDynamic", "SetScalarParameterValue");
-    g_KslDefaultObject  = ue58::FindObjectByName("Default__KismetSystemLibrary");
+    g_FnSetOwnerNoSee      = ue58::FindFunction("PrimitiveComponent", "SetOwnerNoSee");
+    g_FnLineTraceSingle    = ue58::FindFunction("KismetSystemLibrary", "LineTraceSingle");
+    g_FnSetScalarParam     = ue58::FindFunction("MaterialInstanceDynamic", "SetScalarParameterValue");
+    g_FnServerUnstick      = ue58::FindFunction("TJPlayerController", "ServerUnstick");
+    g_FnGetCurrentLanguage = ue58::FindFunction("KismetInternationalizationLibrary", "GetCurrentLanguage");
+    g_KslDefaultObject     = ue58::FindObjectByName("Default__KismetSystemLibrary");
+    g_KilDefaultObject     = ue58::FindObjectByName("Default__KismetInternationalizationLibrary");
+    Log("ServerUnstick=0x%p GetCurrentLanguage=0x%p (AutoRescue=%s)",
+        g_FnServerUnstick, g_FnGetCurrentLanguage, g_AutoRescue.load() ? "ON" : "OFF");
 
     if (!InstallVTableHook()) {
         if (g_LogFile) { fclose(g_LogFile); g_LogFile = nullptr; }
@@ -767,41 +910,80 @@ DWORD WINAPI ModThread(LPVOID) {
     HANDLE hUnloadEvent = CreateEventW(nullptr, TRUE, FALSE, kUnloadEventName);
     if (hUnloadEvent) ResetEvent(hUnloadEvent);
 
-    Log("Ready! [CapsLock]=3rd-Person (Near->Far->1st) | [F4]=Toggle MFD HUD | [End]=Unload");
+    // Lightweight dynamic XInput loader (no extra link library required)
+    struct XInputGamepadRaw {
+        uint16_t wButtons;
+        uint8_t  bLeftTrigger;
+        uint8_t  bRightTrigger;
+        int16_t  sThumbLX;
+        int16_t  sThumbLY;
+        int16_t  sThumbRX;
+        int16_t  sThumbRY;
+    };
+    struct XInputStateRaw {
+        uint32_t         dwPacketNumber;
+        XInputGamepadRaw Gamepad;
+    };
+    using FnXInputGetState = DWORD(WINAPI*)(DWORD, XInputStateRaw*);
+    constexpr uint16_t kPadDpadUp   = 0x0001; // XINPUT_GAMEPAD_DPAD_UP   -> F1 (Camera)
+    constexpr uint16_t kPadDpadDown = 0x0002; // XINPUT_GAMEPAD_DPAD_DOWN -> F6 (Auto-Rescue)
 
-    bool prevCaps = false;
-    bool prevF4   = false;
+    HMODULE hXInput = LoadLibraryW(L"xinput1_4.dll");
+    if (!hXInput) hXInput = LoadLibraryW(L"xinput1_3.dll");
+    if (!hXInput) hXInput = LoadLibraryW(L"xinput9_1_0.dll");
+    auto fnXInputGetState = hXInput
+        ? reinterpret_cast<FnXInputGetState>(GetProcAddress(hXInput, "XInputGetState"))
+        : nullptr;
+
+    Log("Ready! [F1 / D-Pad Up]=Camera (1st/3rd) | [F6 / D-Pad Down]=Auto-Rescue (XInput=%s)",
+        fnXInputGetState ? "OK" : "OFF");
+
+    bool prevCamBtn    = false;
+    bool prevRescueBtn = false;
     while (g_Running.load(std::memory_order_relaxed)) {
         if (hUnloadEvent && WaitForSingleObject(hUnloadEvent, 0) == WAIT_OBJECT_0) {
             Log("Unload signal received.");
             break;
         }
-        if (GetAsyncKeyState(VK_END) & 0x8000) {
-            Log("END pressed, unloading...");
-            break;
+
+        bool padDpadUp   = false;
+        bool padDpadDown = false;
+        if (fnXInputGetState) {
+            for (DWORD i = 0; i < 4; ++i) {
+                XInputStateRaw st{};
+                if (fnXInputGetState(i, &st) == ERROR_SUCCESS) {
+                    if (st.Gamepad.wButtons & kPadDpadUp)   padDpadUp = true;
+                    if (st.Gamepad.wButtons & kPadDpadDown) padDpadDown = true;
+                }
+            }
         }
 
-        bool caps = (GetAsyncKeyState(VK_CAPITAL) & 0x8000) != 0;
-        if (caps && !prevCaps) {
+        bool camBtn = ((GetAsyncKeyState(VK_F1) & 0x8000) != 0) || padDpadUp;
+        if (camBtn && !prevCamBtn) {
             int nextMode = (g_CamMode.load() + 1) % 3;
             g_CamMode.store(nextMode);
             g_NeedStateRefresh.store(true);
             const char* label = (nextMode == MODE_THIRD_NEAR) ? "Third-Person (NEAR)"
                               : (nextMode == MODE_THIRD_FAR)  ? "Third-Person (FAR)"
                                                               : "First-Person";
-            Log("CapsLock -> %s", label);
+            Log("%s -> %s", padDpadUp ? "Gamepad D-Pad Up" : "F1", label);
         }
-        prevCaps = caps;
+        prevCamBtn = camBtn;
 
-        bool f4 = (GetAsyncKeyState(VK_F4) & 0x8000) != 0;
-        if (f4 && !prevF4) {
-            bool next = !g_MfdVisible.load();
-            g_MfdVisible.store(next);
-            Log("MFD HUD (F4): %s", next ? "ON" : "OFF");
+        bool rescueBtn = ((GetAsyncKeyState(VK_F6) & 0x8000) != 0) || padDpadDown;
+        if (rescueBtn && !prevRescueBtn) {
+            bool next = !g_AutoRescue.load();
+            g_AutoRescue.store(next);
+            Log("Auto-Rescue (%s): %s", padDpadDown ? "Gamepad D-Pad Down" : "F6", next ? "ON" : "OFF");
         }
-        prevF4 = f4;
+        prevRescueBtn = rescueBtn;
 
         Sleep(16);
+    }
+
+    if (hXInput) {
+        FreeLibrary(hXInput);
+        hXInput = nullptr;
     }
 
     // Restore first-person state cleanly before unhooking

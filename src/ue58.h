@@ -21,11 +21,13 @@ constexpr int VTABLE_IDX_PROCESSEVENT   = 0x4A; // 74
 constexpr int VTABLE_IDX_DOUPDATECAMERA = 270;  // 0x870 / 8
 
 // Verified property offsets
+constexpr uintptr_t OFF_PCM_PCOWNER                 = 0x02A8; // APlayerController*
 constexpr uintptr_t OFF_PCM_VIEWTARGET_TARGET       = 0x0340;
 constexpr uintptr_t OFF_PCM_VIEWTARGET_POV          = 0x0350;
 constexpr uintptr_t OFF_PCM_CAMCACHE_POV            = 0x15E0;
 constexpr uintptr_t OFF_PAWN_USE_CTRL_ROT_BYTE      = 0x02B0;
 constexpr uint8_t   MASK_USE_CTRL_ROT_YAW           = 0x02;
+constexpr uintptr_t OFF_PAWN_CONTROLLER             = 0x02D8; // AController*
 constexpr uintptr_t OFF_CHARACTER_MESH              = 0x0328;
 constexpr uintptr_t OFF_CHARACTER_MOVEMENT          = 0x0330;
 constexpr uintptr_t OFF_TJCHAR_PARTS                = 0x0798;
@@ -42,13 +44,17 @@ constexpr uint8_t   MASK_ONLY_OWNER_SEE             = 0x20;
 
 constexpr uintptr_t OFF_ACTOR_ROOTCOMPONENT         = 0x01B8;
 constexpr uintptr_t OFF_SCENE_REL_LOCATION          = 0x0148;
+constexpr uintptr_t OFF_TJCREW_BLOST                = 0x0C58; // bool
+constexpr uintptr_t OFF_TJCREW_CLIMBLADDER          = 0x0C90; // AActor*
 constexpr uintptr_t OFF_TJCREW_SEAT                 = 0x0E18; // ATJStation*
 constexpr uintptr_t OFF_TJSTATION_KIND              = 0x0300; // uint8 (1=Pilot, 2=Co-Pilot)
 
 // Verified MFD / Flight telemetry offsets (TJPlane & TJGameState)
 constexpr uintptr_t OFF_TJPLANE_FLIGHT      = 0x02CC; // FTJFlight (104 bytes)
+constexpr uintptr_t OFF_TJPLANE_FLAGS0      = 0x0330; // OFF_TJPLANE_FLIGHT + 0x64 (bit 0x01 = bAirborne)
 constexpr uintptr_t OFF_TJPLANE_THREAT_KIND = 0x0350; // uint8
 constexpr uintptr_t OFF_TJPLANE_THREAT_POS  = 0x0358; // FVector (24 bytes)
+constexpr uintptr_t OFF_TJGS_BSTAGING       = 0x0304; // bool
 constexpr uintptr_t OFF_TJGS_PHASE          = 0x0311; // uint8
 constexpr uintptr_t OFF_TJGS_ACTIVE         = 0x0358; // FTJContract (72 bytes)
 constexpr uintptr_t OFF_TJGS_PLANE          = 0x0400; // ATJPlane*
